@@ -1,0 +1,24 @@
+class DomainError(Exception):
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
+class InvalidWalletName(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Wallet name can not be empty")
+
+
+class WalletNotFound(DomainError):
+    def __init__(self, wallet_name: str) -> None:
+        super().__init__(f"Wallet '{wallet_name}' not found")
+
+
+class WalletAlreadyExists(DomainError):
+    def __init__(self, wallet_name: str) -> None:
+        super().__init__(f"Wallet '{wallet_name}' already exists")
+
+
+class InsufficientFunds(DomainError):
+    def __init__(self, wallet_name: str) -> None:
+        super().__init__(f"Insufficient funds on wallet '{wallet_name}'")

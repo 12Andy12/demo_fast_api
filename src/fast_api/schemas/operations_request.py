@@ -1,19 +1,17 @@
+from decimal import Decimal
+
 from pydantic import BaseModel, Field, field_validator
 
 
 class OperationsRequest(BaseModel):
     wallet_name: str = Field(..., max_length=127)
-    amount: float
-    descriptions: str
-
-    @field_validator("amount")
-    def amount_must_be_positive(cls, value: float) -> float:
-        if value < 0:
-            raise ValueError("Amount must be positive")
-        return value
+    amount: Decimal = Field(..., ge=0, max_digits=18, decimal_places=2)
+    description: str = Field(..., max_length=1000)
 
     @field_validator("wallet_name")
+    @classmethod
     def wallet_name_not_empty(cls, value: str) -> str:
-        if not value.strip():
+        name = value.strip()
+        if not name:
             raise ValueError("Wallet name can not be empty")
-        return value
+        return name
