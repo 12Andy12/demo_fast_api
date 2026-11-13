@@ -16,8 +16,16 @@ FILE_DATEFMT = "%Y-%m-%d %H:%M:%S"
 _TRACEBACK_SUPPRESS = ("PySide6", "shiboken6")
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
-logger = logging.getLogger("accounting")
+logger = logging.getLogger("fast_api")
 _console: Console | None = None
+_configured = False
+_CAPTURED_LOGGERS = (
+    "fast_api",
+    "uvicorn",
+    "uvicorn.error",
+    "uvicorn.access",
+    "uvicorn.asgi",
+)
 
 
 def get_console() -> Console | None:
@@ -74,9 +82,57 @@ def _log_filename(name: str) -> str:
     return f"{cleaned}.log"
 
 
-def setup_logging(level: int = logging.DEBUG) -> None:
-    """Писать логи в консоль и в logs/{корневое имя логгера}.log."""
-    global _console
+def _capture_logger(name: str, level: int) -> None:
+    """Снять собственные обработчики и отдать записи общим."""
+    captured = logging.getLogger(name)
+    captured.handlers.clear()
+    captured.propagate = True
+    captured.setLevel(level)
+
+
+class UvicornLogBridge(logging.Handler):
+    """Обработчик uvicorn: пишет в общие консольные и файловые логи."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        _configure_root()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            for handler in list(logging.getLogger().handlers):
+                if handler is not self and record.levelno >= handler.level:
+                    handler.handle(record)
+        except Exception:
+            self.handleError(record)
+
+
+def uvicorn_log_config() -> dict[str, object]:
+    """Конфиг, которым uvicorn заменяет свои StreamHandler."""
+    return {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {
+            "default": {"format": LOG_FORMAT},
+            "access": {"format": LOG_FORMAT},
+        },
+        "handlers": {
+            "rich": {"()": "fast_api.utils.log_manager.UvicornLogBridge"},
+        },
+        "loggers": {
+            "uvicorn": {"handlers": ["rich"], "level": "INFO", "propagate": False},
+            "uvicorn.error": {"level": "INFO"},
+            "uvicorn.access": {"handlers": ["rich"], "level": "INFO", "propagate": False},
+            "uvicorn.asgi": {"handlers": ["rich"], "level": "INFO", "propagate": False},
+        },
+    }
+
+
+def _configure_root(level: int = logging.DEBUG) -> None:
+    global _configured, _console
+    logging.getLogger().setLevel(level)
+    logging.getLogger("asyncio").setLevel(logging.WARNING)
+    if _configured:
+        return
     handlers: list[logging.Handler] = [_LoggerFileRouter(LOGS_DIR)]
     _console = None
     if sys.stderr is not None or sys.stdout is not None:
@@ -109,3 +165,11 @@ def setup_logging(level: int = logging.DEBUG) -> None:
         handlers=handlers,
         force=True,
     )
+    _configured = True
+
+
+def setup_logging(level: int = logging.DEBUG) -> None:
+    """Писать логи в консоль и в logs/{корневое имя логгера}.log."""
+    _configure_root(level)
+    for name in _CAPTURED_LOGGERS:
+        _capture_logger(name, level)

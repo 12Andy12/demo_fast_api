@@ -2,16 +2,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
+from fast_api.schemas.operations_request import OperationsRequest
 from pydantic import BaseModel, ConfigDict
 
 
-class OperationResponse(BaseModel):
+class OperationResponse(OperationsRequest):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    wallet_name: str
-    amount: Decimal
     type: Literal["income", "expense"]
-    description: str
     balance_after: Decimal
     created_at: datetime
