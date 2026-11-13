@@ -6,7 +6,7 @@ from fastapi import Depends
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-DATABASE_URL = "sqlite:///./database.db"
+DATABASE_URL = "sqlite:///./database.sqlite"
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
 
@@ -40,7 +40,7 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
-        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_wallet_name ON wallet (name)"))
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_wallet_name ON wallets (name)"))
 
 
 CurrentSession = Annotated[Session, Depends(get_db)]

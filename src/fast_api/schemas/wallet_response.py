@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
@@ -6,6 +7,6 @@ from pydantic import BaseModel, ConfigDict
 class WalletResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: uuid.UUID
     name: str
     balance: Decimal

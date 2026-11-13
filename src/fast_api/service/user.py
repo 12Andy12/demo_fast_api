@@ -1,8 +1,6 @@
 from fast_api.repository.database import CurrentSession
 from fast_api.repository.models.user import User
-from fast_api.schemas.operation_response import OperationResponse
 from fast_api.schemas.user_request import UserRequest
-from fast_api.schemas.user_response import UserResponse
 from fast_api.repository import users as repository_users
 from fastapi import HTTPException
 

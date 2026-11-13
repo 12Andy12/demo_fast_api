@@ -1,11 +1,18 @@
+from __future__ import annotations
+
+import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, TypeDecorator
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import DateTime, ForeignKey, Numeric, String, TypeDecorator, Uuid
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fast_api.repository.database import Base
 from fast_api.enums.operation_type import OperationType
+
+if TYPE_CHECKING:
+    from fast_api.repository.models.wallet import Wallet
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -24,12 +31,14 @@ class UtcDateTime(TypeDecorator[datetime]):
 
 
 class Operation(Base):
-    __tablename__ = "operation"
+    __tablename__ = "operations"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallet.id"), index=True)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    wallet_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("wallets.id"), index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     type: Mapped[OperationType] = mapped_column(String(16))
     description: Mapped[str] = mapped_column(String(1000))
     balance_after: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=lambda: datetime.now(UTC))
+
+    wallet: Mapped[Wallet] = relationship(back_populates="operations")

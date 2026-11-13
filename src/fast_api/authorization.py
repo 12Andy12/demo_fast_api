@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fast_api.repository.database import CurrentSession
 from fast_api.repository.models.user import User
 from fastapi import Depends, HTTPException
@@ -14,3 +16,6 @@ def get_current_user(session: CurrentSession, credentials: HTTPAuthorizationCred
     if user is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
     return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]

@@ -10,4 +10,6 @@ wheels/
 .venv
 /database.db
 /.python-version
-/logs/accounting.log
+/logs
+*.db
+*.sqlite

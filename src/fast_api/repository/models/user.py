@@ -1,8 +1,23 @@
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
+
+from sqlalchemy import Uuid
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from fast_api.repository.database import Base
-from sqlalchemy.orm import Mapped, mapped_column
+
+if TYPE_CHECKING:
+    from fast_api.repository.models.wallet import Wallet
 
 
 class User(Base):
-    __tablename__ = "user"
-    id: Mapped[int] = mapped_column(primary_key=True)
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     login: Mapped[str] = mapped_column(unique=True)
+
+    wallets: Mapped[list[Wallet]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )

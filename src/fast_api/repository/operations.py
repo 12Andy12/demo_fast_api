@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -11,7 +12,7 @@ from fast_api.repository.models.wallet import Wallet
 def add_operation(
     session: Session,
     *,
-    wallet_id: int,
+    wallet_id: uuid.UUID,
     amount: Decimal,
     operation_type: OperationType,
     description: str,
@@ -29,10 +30,13 @@ def add_operation(
     return operation
 
 
-def list_operations(session: Session, wallet_name: str | None = None) -> list[tuple[Operation, str]]:
+def list_operations(
+    session: Session, user_id: uuid.UUID, wallet_name: str | None = None
+) -> list[tuple[Operation, str]]:
     statement = (
         select(Operation, Wallet.name)
         .join(Wallet, Operation.wallet_id == Wallet.id)
+        .where(Wallet.user_id == user_id)
         .order_by(Operation.created_at, Operation.id)
     )
     if wallet_name is not None:
