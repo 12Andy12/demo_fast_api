@@ -10,6 +10,16 @@ PROTECTED_REQUESTS = [
     ("GET", "/api/v1/operations", None),
     ("POST", "/api/v1/operations/income", {"wallet_name": "cash", "amount": "1.00", "description": "pay"}),
     ("POST", "/api/v1/operations/expense", {"wallet_name": "cash", "amount": "1.00", "description": "pay"}),
+    (
+        "POST",
+        "/api/v1/operations/transfer",
+        {
+            "from_wallet_name": "cash",
+            "to_wallet_name": "bank",
+            "amount": "1.00",
+            "description": "pay",
+        },
+    ),
 ]
 
 

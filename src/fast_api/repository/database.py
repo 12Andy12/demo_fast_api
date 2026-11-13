@@ -41,6 +41,11 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_wallet_name ON wallets (name)"))
+        # create_all не добавляет колонки в уже существующую таблицу.
+        existing = {row[1] for row in connection.execute(text("PRAGMA table_info(operations)"))}
+        for column in ("transfer_from_name", "transfer_to_name"):
+            if column not in existing:
+                connection.execute(text(f"ALTER TABLE operations ADD COLUMN {column} VARCHAR(127)"))
 
 
 CurrentSession = Annotated[Session, Depends(get_db)]

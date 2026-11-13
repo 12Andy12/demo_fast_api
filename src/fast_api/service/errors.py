@@ -22,3 +22,8 @@ class WalletAlreadyExists(DomainError):
 class InsufficientFunds(DomainError):
     def __init__(self, wallet_name: str) -> None:
         super().__init__(f"Insufficient funds on wallet '{wallet_name}'")
+
+
+class SameWalletTransfer(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Can not transfer to the same wallet")

@@ -17,6 +17,8 @@ def add_operation(
     operation_type: OperationType,
     description: str,
     balance_after: Decimal,
+    transfer_from_name: str | None = None,
+    transfer_to_name: str | None = None,
 ) -> Operation:
     operation = Operation(
         wallet_id=wallet_id,
@@ -24,6 +26,8 @@ def add_operation(
         type=operation_type,
         description=description,
         balance_after=balance_after,
+        transfer_from_name=transfer_from_name,
+        transfer_to_name=transfer_to_name,
     )
     session.add(operation)
     session.flush()

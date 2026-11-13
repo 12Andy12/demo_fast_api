@@ -39,6 +39,9 @@ class Operation(Base):
     type: Mapped[OperationType] = mapped_column(String(16))
     description: Mapped[str] = mapped_column(String(1000))
     balance_after: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    # Имена счетов перевода. У дохода и расхода пусто.
+    transfer_from_name: Mapped[str | None] = mapped_column(String(127), nullable=True)
+    transfer_to_name: Mapped[str | None] = mapped_column(String(127), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=lambda: datetime.now(UTC))
 
     wallet: Mapped[Wallet] = relationship(back_populates="operations")

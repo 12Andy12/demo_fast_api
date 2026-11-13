@@ -7,6 +7,7 @@ from fast_api.service.errors import (
     DomainError,
     InsufficientFunds,
     InvalidWalletName,
+    SameWalletTransfer,
     WalletAlreadyExists,
     WalletNotFound,
 )
@@ -14,6 +15,7 @@ from fast_api.service.errors import (
 _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     InvalidWalletName: 400,
     InsufficientFunds: 400,
+    SameWalletTransfer: 400,
     WalletNotFound: 404,
     WalletAlreadyExists: 409,
 }
