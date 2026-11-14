@@ -2,10 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, status
 
-from fast_api.authorization import CurrentUser
+from fast_api.api.dependencies.authorization import CurrentUser
 from fast_api.repository.database import CurrentSession
 from fast_api.repository.models.wallet import Wallet
-from fast_api.schemas.create_wallet_request import CreateWalletRequest
+from fast_api.schemas.wallet_request import CreateWalletRequest
 from fast_api.schemas.wallet_response import WalletResponse
 from fast_api.service import wallets as wallets_service
 

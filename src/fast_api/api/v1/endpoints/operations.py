@@ -1,8 +1,8 @@
 from fastapi import APIRouter, status
 
-from fast_api.authorization import CurrentUser
+from fast_api.api.dependencies.authorization import CurrentUser
 from fast_api.repository.database import CurrentSession
-from fast_api.schemas.operation_response import OperationResponse, TransferResponse
+from fast_api.schemas.operations_response import OperationResponse, TransferResponse
 from fast_api.schemas.operations_request import OperationsRequest, TransferRequest
 from fast_api.service import operations as operations_service
 

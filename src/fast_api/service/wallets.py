@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from fast_api.repository import wallets as repository_wallets
 from fast_api.repository.models.user import User
 from fast_api.repository.models.wallet import Wallet
-from fast_api.schemas.create_wallet_request import CreateWalletRequest
+from fast_api.schemas.wallet_request import CreateWalletRequest
 from fast_api.service.errors import InvalidWalletName, WalletAlreadyExists, WalletNotFound
 from fast_api.utils.log_manager import logger
 

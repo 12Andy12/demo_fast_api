@@ -1,4 +1,4 @@
-from fast_api.authorization import get_current_user
+from fast_api.api.dependencies.authorization import get_current_user
 from fast_api.repository.models.user import User
 from fast_api.schemas.user_request import UserRequest
 from fast_api.schemas.user_response import UserResponse

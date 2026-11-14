@@ -6,7 +6,7 @@ from fast_api.repository import wallets as repository_wallets
 from fast_api.repository.models import Wallet
 from fast_api.repository.models.operation import Operation
 from fast_api.repository.models.user import User
-from fast_api.schemas.operation_response import OperationResponse, TransferResponse
+from fast_api.schemas.operations_response import OperationResponse, TransferResponse
 from fast_api.schemas.operations_request import OperationsRequest, TransferRequest
 from fast_api.service.errors import InsufficientFunds, SameWalletTransfer, WalletNotFound
 from fast_api.service.wallets import get_wallet

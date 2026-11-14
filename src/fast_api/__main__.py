@@ -4,17 +4,27 @@ from fastapi import FastAPI
 
 from fast_api.api.exception_handlers import register_exception_handlers
 from fast_api.api.v1.api import api_router
+from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
 from fast_api.repository.database import init_db
+from fast_api.utils.config import settings
 from fast_api.utils.log_manager import setup_logging
 
 setup_logging()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     setup_logging()
     init_db()
+    # Создаем один экземпляр на все приложение
+    coin_market_cap_client: CoinMarketCapClient = CoinMarketCapClient(
+        base_url="https://pro-api.coinmarketcap.com",
+        api_key=settings().COIN_MARKET_CAP_API_KEY.get_secret_value(),
+    )
+    _app.state.coin_market_cap_client = coin_market_cap_client
     yield
+    # Закрываем aiohttp.ClientSession при выключении
+    await coin_market_cap_client.close()
 
 
 app = FastAPI(lifespan=lifespan)
