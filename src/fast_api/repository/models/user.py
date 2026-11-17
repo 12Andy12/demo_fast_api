@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Uuid
+from sqlalchemy import Uuid, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fast_api.repository.database import Base
@@ -16,6 +16,7 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     login: Mapped[str] = mapped_column(unique=True)
+    hashed_password: Mapped[str] = mapped_column(String(128))
 
     wallets: Mapped[list[Wallet]] = relationship(
         back_populates="user",

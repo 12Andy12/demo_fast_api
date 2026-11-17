@@ -1,0 +1,13 @@
+services:
+  redis:
+    image: redis:7-alpine          # Берем легкий официальный образ Redis 7 версии
+    container_name: my-redis        # Даем понятное имя контейнеру
+    restart: unless-stopped         # Автоматически перезапускать, если упадет или перезагрузится ПК
+    ports:
+      - "6379:6379"                 # Пробрасываем порт: [порт_на_вашем_ПК]:[порт_внутри_контейнера]
+    command: redis-server --appendonly yes  # Включаем сохранение данных на диск
+    volumes:
+      - redis_data:/data            # Папка на вашем ПК, где Redis будет хранить файлы (чтобы не пропали при удалении контейнера)
+
+volumes:
+  redis_data:

@@ -8,6 +8,14 @@ from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
 from fast_api.repository.database import init_db
 from fast_api.utils.config import settings
 from fast_api.utils.log_manager import setup_logging
+from fastapi.middleware.cors import CORSMiddleware
+
+ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5177",
+    "http://127.0.0.1:5177",
+]
 
 setup_logging()
 
@@ -29,6 +37,14 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 register_exception_handlers(app)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(api_router)
 
 
