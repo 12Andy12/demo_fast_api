@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 class Wallet(Base):
     __tablename__ = "wallets"
-    __table_args__ = (Index("uq_wallet_name", "name", unique=True),)
+    __table_args__ = (Index("uq_wallet_user_name", "user_id", "name", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

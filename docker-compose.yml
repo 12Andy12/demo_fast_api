@@ -1,6 +1,18 @@
 services:
+  db:
+    image: postgres:17-alpine
+    container_name: project_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app_user
+      POSTGRES_PASSWORD: strong_password
+      POSTGRES_DB: app_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
   redis:
-    image: redis:7-alpine          # Берем легкий официальный образ Redis 7 версии
+    image: redis:8-alpine          # Берем легкий официальный образ Redis 7 версии
     container_name: my-redis        # Даем понятное имя контейнеру
     restart: unless-stopped         # Автоматически перезапускать, если упадет или перезагрузится ПК
     ports:
@@ -10,4 +22,5 @@ services:
       - redis_data:/data            # Папка на вашем ПК, где Redis будет хранить файлы (чтобы не пропали при удалении контейнера)
 
 volumes:
+  postgres_data:
   redis_data:

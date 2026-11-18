@@ -1,4 +1,4 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_api.enums.operation_type import OperationType
 from fast_api.repository import operations as repository_operations
@@ -13,43 +13,41 @@ from fast_api.service.wallets import get_wallet
 from fast_api.utils.log_manager import logger
 
 
-def list_operations(session: Session, user: User, wallet_name: str | None = None) -> list[OperationResponse]:
+async def list_operations(session: AsyncSession, user: User, wallet_name: str | None = None) -> list[OperationResponse]:
     if wallet_name is not None:
-        get_wallet(session, user, wallet_name)
+        await get_wallet(session, user, wallet_name)
         wallet_name = wallet_name.strip()
-    return [
-        _response(operation, name)
-        for operation, name in repository_operations.list_operations(session, user.id, wallet_name)
-    ]
+    rows = await repository_operations.list_operations(session, user.id, wallet_name)
+    return [_response(operation, name) for operation, name in rows]
 
 
-def add_income(session: Session, user: User, operation: OperationsRequest) -> OperationResponse:
-    return _apply(session, user, operation, OperationType.INCOME)
+async def add_income(session: AsyncSession, user: User, operation: OperationsRequest) -> OperationResponse:
+    return await _apply(session, user, operation, OperationType.INCOME)
 
 
-def add_expense(session: Session, user: User, operation: OperationsRequest) -> OperationResponse:
-    return _apply(session, user, operation, OperationType.EXPENSE)
+async def add_expense(session: AsyncSession, user: User, operation: OperationsRequest) -> OperationResponse:
+    return await _apply(session, user, operation, OperationType.EXPENSE)
 
 
-def add_transfer(session: Session, user: User, operation: TransferRequest) -> TransferResponse:
+async def add_transfer(session: AsyncSession, user: User, operation: TransferRequest) -> TransferResponse:
     if operation.from_wallet_name == operation.to_wallet_name:
         raise SameWalletTransfer()
     # Оба счёта ищем до списания, чтобы чужой или отсутствующий получатель не менял баланс.
-    if repository_wallets.get_wallet(session, user.id, operation.from_wallet_name) is None:
+    if await repository_wallets.get_wallet(session, user.id, operation.from_wallet_name) is None:
         raise WalletNotFound(operation.from_wallet_name)
-    if repository_wallets.get_wallet(session, user.id, operation.to_wallet_name) is None:
+    if await repository_wallets.get_wallet(session, user.id, operation.to_wallet_name) is None:
         raise WalletNotFound(operation.to_wallet_name)
 
-    source = repository_wallets.adjust_balance(session, user.id, operation.from_wallet_name, -operation.amount)
+    source = await repository_wallets.adjust_balance(session, user.id, operation.from_wallet_name, -operation.amount)
     if source is None:
         raise InsufficientFunds(operation.from_wallet_name)
-    destination = repository_wallets.adjust_balance(session, user.id, operation.to_wallet_name, operation.amount)
+    destination = await repository_wallets.adjust_balance(session, user.id, operation.to_wallet_name, operation.amount)
     if destination is None:
         raise WalletNotFound(operation.to_wallet_name)
 
-    from_operation = _add_transfer_leg(session, source, operation)
-    to_operation = _add_transfer_leg(session, destination, operation)
-    session.commit()
+    from_operation = await _add_transfer_leg(session, source, operation)
+    to_operation = await _add_transfer_leg(session, destination, operation)
+    await session.commit()
     logger.info(
         "Transfer %s from wallet '%s' to '%s': %s",
         operation.amount,
@@ -63,17 +61,17 @@ def add_transfer(session: Session, user: User, operation: TransferRequest) -> Tr
     )
 
 
-def _apply(
-    session: Session, user: User, operation: OperationsRequest, operation_type: OperationType
+async def _apply(
+    session: AsyncSession, user: User, operation: OperationsRequest, operation_type: OperationType
 ) -> OperationResponse:
     delta = operation.amount if operation_type is OperationType.INCOME else -operation.amount
-    wallet: Wallet | None = repository_wallets.adjust_balance(session, user.id, operation.wallet_name, delta)
+    wallet: Wallet | None = await repository_wallets.adjust_balance(session, user.id, operation.wallet_name, delta)
     if wallet is None:
-        if repository_wallets.get_wallet(session, user.id, operation.wallet_name) is None:
+        if await repository_wallets.get_wallet(session, user.id, operation.wallet_name) is None:
             raise WalletNotFound(operation.wallet_name)
         raise InsufficientFunds(operation.wallet_name)
 
-    new_operation = repository_operations.add_operation(
+    new_operation = await repository_operations.add_operation(
         session,
         wallet_id=wallet.id,
         amount=operation.amount,
@@ -81,7 +79,7 @@ def _apply(
         description=operation.description,
         balance_after=wallet.balance,
     )
-    session.commit()
+    await session.commit()
     logger.info(
         "%s %s on wallet '%s': %s",
         operation_type.value.capitalize(),
@@ -92,8 +90,8 @@ def _apply(
     return _response(new_operation, wallet.name)
 
 
-def _add_transfer_leg(session: Session, wallet: Wallet, operation: TransferRequest) -> Operation:
-    return repository_operations.add_operation(
+async def _add_transfer_leg(session: AsyncSession, wallet: Wallet, operation: TransferRequest) -> Operation:
+    return await repository_operations.add_operation(
         session,
         wallet_id=wallet.id,
         amount=operation.amount,

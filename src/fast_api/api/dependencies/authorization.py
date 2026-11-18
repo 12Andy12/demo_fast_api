@@ -1,10 +1,11 @@
-
 from datetime import timedelta, datetime, timezone
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 import jwt
+from redis.asyncio import Redis
 
+from fast_api.api.dependencies.redis_client import RedisDep
 from fast_api.repository.database import CurrentSession
 from fast_api.repository.models.user import User
 from fastapi import Depends, HTTPException
@@ -12,13 +13,125 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 
 from fast_api.repository import users as repository_users
 from fast_api.utils.config import settings
+from fast_api.utils.log_manager import logger
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/user/login")
-ALGORITHMS = ["HS256"]
+ALGORITHM = "HS256"
 
-def get_current_user(session: CurrentSession, token: str = Depends(oauth2_scheme)) -> User:
+
+def create_access_token(
+    subject: str | Any,
+    expires_delta: timedelta | None = None
+) -> str:
+    now = datetime.now(timezone.utc)
+    if expires_delta:
+        expire = now + expires_delta
+    else:
+        expire = now + timedelta(
+            minutes=settings().ACCESS_TOKEN_EXPIRE_MINUTES
+        )
+
+    # По стандарту JWT значение 'sub' должно быть строкой
+    to_encode: dict = {
+        "exp": expire,
+        "iat": int(now.timestamp()),  # Время создания
+        "sub": str(subject),
+        "jti": str(uuid4()),
+    }
+
+    encoded_jwt: str = jwt.encode(
+        to_encode,
+        settings().SECRET_KEY.get_secret_value(),
+        algorithm=ALGORITHM
+    )
+    return encoded_jwt
+
+
+async def revoke_token(redis: RedisDep, token: str = Depends(oauth2_scheme)) -> None:
     try:
-        payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=ALGORITHMS)
+        # Декодируем токен (проверяем подпись, но игнорируем истечение срока, если нужно)
+        payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM])
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Не валидный токен",
+            headers={
+                "WWW-Authenticate": "Bearer"
+            },
+        )
+
+    jti = payload.get("jti")
+    exp = payload.get("exp")
+
+    if not jti or not exp:
+        raise HTTPException(
+            status_code=401,
+            detail="Не валидный токен",
+            headers={
+                "WWW-Authenticate": "Bearer"
+            },
+        )
+
+    # Вычисляем оставшееся время жизни токена в секундах
+    now = int(datetime.now(timezone.utc).timestamp())
+    time_to_live = exp - now
+
+    # Сохраняем в Redis только если токен еще не протух
+    if time_to_live > 0:
+        await redis.setex(name=f"blacklist:{jti}", time=time_to_live, value="revoked")
+
+
+async def revoke_all_user_tokens(redis: Redis, user_id: int | str, ) -> None:
+    now = int(datetime.now(timezone.utc).timestamp())
+    await redis.setex(
+        name=f"user_revoked_at:{user_id}",
+        time=settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        value=str(now),
+    )
+
+
+async def is_token_revoked(payload: dict, redis: Redis) -> bool:
+    jti = payload.get("jti")
+    user_id = payload.get("sub")
+    iat = payload.get("iat")
+
+    # 1. Точечный отзыв (одно устройство)
+    if jti and await redis.exists(f"blacklist:{jti}"):
+        return True
+
+    # 2. Массовый отзыв (logout_all или смена пароля)
+    if user_id and iat:
+        revoked_at = await redis.get(f"user_revoked_at:{user_id}")
+        if revoked_at and int(iat) <= int(revoked_at):
+            return True
+
+    return False
+
+
+async def get_current_user(session: CurrentSession, redis: RedisDep, token: str = Depends(oauth2_scheme)) -> User:
+    try:
+        payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM])
+
+        jti = payload.get("jti")
+        if not jti:
+            raise HTTPException(
+                status_code=401,
+                detail="В токене отсутствует jti",
+                headers={
+                    "WWW-Authenticate": "Bearer"
+                },
+            )
+
+        is_revoked = await is_token_revoked(payload, redis)
+        if is_revoked:
+            raise HTTPException(
+                status_code=401,
+                detail="Токен был отозван",
+                headers={
+                    "WWW-Authenticate": "Bearer"
+                },
+            )
+
         user_id: str | None = payload.get("sub")
         if user_id is None:
             raise HTTPException(
@@ -28,7 +141,7 @@ def get_current_user(session: CurrentSession, token: str = Depends(oauth2_scheme
                     "WWW-Authenticate": "Bearer"
                 },
             )
-        user: User | None = repository_users.get_user_by_userid(session, UUID(user_id))
+        user: User | None = await repository_users.get_user_by_userid(session, UUID(user_id))
         if user is None:
             raise HTTPException(
                 status_code=401,
@@ -54,32 +167,6 @@ def get_current_user(session: CurrentSession, token: str = Depends(oauth2_scheme
                 "WWW-Authenticate": "Bearer"
             },
         )
-
-
-def create_access_token(
-    subject: str | Any,
-    expires_delta: timedelta | None = None
-) -> str:
-    if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
-    else:
-        expire = datetime.now(timezone.utc) + timedelta(
-            minutes=settings().ACCESS_TOKEN_EXPIRE_MINUTES
-        )
-
-    # По стандарту JWT значение 'sub' должно быть строкой
-    to_encode: dict = {
-        "exp": expire,
-        "sub": str(subject),
-        "jti": str(uuid4()),
-    }
-
-    encoded_jwt: str = jwt.encode(
-        to_encode,
-        settings().SECRET_KEY.get_secret_value(),
-        algorithm=ALGORITHMS
-    )
-    return encoded_jwt
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

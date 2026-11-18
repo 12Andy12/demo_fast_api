@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from redis.asyncio import Redis
 
+from fast_api.api.dependencies.redis_client import create_redis_pool
 from fast_api.api.exception_handlers import register_exception_handlers
 from fast_api.api.v1.api import api_router
 from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
@@ -23,16 +25,24 @@ setup_logging()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     setup_logging()
-    init_db()
+    await init_db()
     # Создаем один экземпляр на все приложение
     coin_market_cap_client: CoinMarketCapClient = CoinMarketCapClient(
         base_url="https://pro-api.coinmarketcap.com",
         api_key=settings().COIN_MARKET_CAP_API_KEY.get_secret_value(),
     )
     _app.state.coin_market_cap_client = coin_market_cap_client
+
+    pool = create_redis_pool()
+    redis_client = Redis(connection_pool=pool)
+    await redis_client.ping()  # Упадет при старте, если Redis недоступен
+    _app.state.redis = redis_client
+
     yield
     # Закрываем aiohttp.ClientSession при выключении
     await coin_market_cap_client.close()
+    await redis_client.aclose()
+    await pool.aclose()
 
 
 app = FastAPI(lifespan=lifespan)

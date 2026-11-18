@@ -12,5 +12,6 @@ wheels/
 /database.db
 /.python-version
 /logs
+/.idea
 *.db
 *.sqlite

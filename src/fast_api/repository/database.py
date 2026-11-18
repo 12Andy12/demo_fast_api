@@ -1,51 +1,43 @@
-import sqlite3
-from collections.abc import Generator
+from collections.abc import AsyncGenerator
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import create_engine, event, text
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
 
-DATABASE_URL = "sqlite:///./database.sqlite"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+from fast_api.utils.config import settings
+
+engine = create_async_engine(str(settings().DATABASE_URL), pool_pre_ping=True)
 
 
 class Base(DeclarativeBase):
     pass
 
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+async_session_maker = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    autoflush=False,
+    expire_on_commit=False,
+)
 
 
-@event.listens_for(engine, "connect")
-def _enable_sqlite_foreign_keys(dbapi_connection: sqlite3.Connection, _: object) -> None:
-    cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.close()
-
-
-def get_db() -> Generator[Session, None, None]:
-    session = SessionLocal()
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    session = async_session_maker()
     try:
         yield session
     except Exception:
-        session.rollback()
+        await session.rollback()
         raise
     finally:
-        session.close()
+        await session.close()
 
 
-def init_db() -> None:
+async def init_db() -> None:
     from fast_api.repository import models as models  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
-    with engine.begin() as connection:
-        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_wallet_name ON wallets (name)"))
-        # create_all не добавляет колонки в уже существующую таблицу.
-        existing = {row[1] for row in connection.execute(text("PRAGMA table_info(operations)"))}
-        for column in ("transfer_from_name", "transfer_to_name"):
-            if column not in existing:
-                connection.execute(text(f"ALTER TABLE operations ADD COLUMN {column} VARCHAR(127)"))
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
 
 
-CurrentSession = Annotated[Session, Depends(get_db)]
+CurrentSession = Annotated[AsyncSession, Depends(get_db)]

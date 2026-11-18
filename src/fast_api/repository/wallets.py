@@ -2,29 +2,32 @@ import uuid
 from decimal import Decimal
 
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_api.repository.models.wallet import Wallet
 
 
-def list_wallets(session: Session, user_id: uuid.UUID) -> list[Wallet]:
-    return list(session.scalars(select(Wallet).where(Wallet.user_id == user_id).order_by(Wallet.name)))
+async def list_wallets(session: AsyncSession, user_id: uuid.UUID) -> list[Wallet]:
+    result = await session.scalars(select(Wallet).where(Wallet.user_id == user_id).order_by(Wallet.name))
+    return list(result)
 
 
-def get_wallet(session: Session, user_id: uuid.UUID, wallet_name: str) -> Wallet | None:
-    return session.scalars(select(Wallet).where(Wallet.user_id == user_id, Wallet.name == wallet_name)).one_or_none()
+async def get_wallet(session: AsyncSession, user_id: uuid.UUID, wallet_name: str) -> Wallet | None:
+    result = await session.scalars(select(Wallet).where(Wallet.user_id == user_id, Wallet.name == wallet_name))
+    return result.one_or_none()
 
 
-def add_wallet(session: Session, user_id: uuid.UUID, wallet_name: str, initial_balance: Decimal) -> Wallet:
+async def add_wallet(session: AsyncSession, user_id: uuid.UUID, wallet_name: str, initial_balance: Decimal) -> Wallet:
     wallet = Wallet(name=wallet_name, balance=initial_balance, user_id=user_id)
     session.add(wallet)
-    session.flush()
+    await session.flush()
     return wallet
 
 
-def adjust_balance(session: Session, user_id: uuid.UUID, wallet_name: str, delta: Decimal) -> Wallet | None:
+async def adjust_balance(session: AsyncSession, user_id: uuid.UUID, wallet_name: str, delta: Decimal) -> Wallet | None:
     criteria = [Wallet.name == wallet_name, Wallet.user_id == user_id]
     if delta < 0:
         criteria.append(Wallet.balance >= -delta)
     statement = update(Wallet).where(*criteria).values(balance=Wallet.balance + delta).returning(Wallet)
-    return session.scalars(statement).one_or_none()
+    result = await session.scalars(statement)
+    return result.one_or_none()

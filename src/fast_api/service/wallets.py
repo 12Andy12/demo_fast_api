@@ -1,6 +1,6 @@
-from fastapi.security import OAuth2PasswordRequestForm
+from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_api.repository import wallets as repository_wallets
 from fast_api.repository.models.user import User
@@ -10,24 +10,24 @@ from fast_api.service.errors import InvalidWalletName, WalletAlreadyExists, Wall
 from fast_api.utils.log_manager import logger
 
 
-def list_wallets(session: Session, user: User) -> list[Wallet]:
-    return repository_wallets.list_wallets(session, user.id)
+async def list_wallets(session: AsyncSession, user: User) -> list[Wallet]:
+    return await repository_wallets.list_wallets(session, user.id)
 
 
-def get_wallet(session: Session, user: User, wallet_name: str) -> Wallet:
+async def get_wallet(session: AsyncSession, user: User, wallet_name: str) -> Wallet:
     name = _require_name(wallet_name)
-    wallet = repository_wallets.get_wallet(session, user.id, name)
+    wallet = await repository_wallets.get_wallet(session, user.id, name)
     if wallet is None:
         raise WalletNotFound(name)
     return wallet
 
 
-def create_wallet(session: Session, user: User, wallet_request: CreateWalletRequest) -> Wallet:
+async def create_wallet(session: AsyncSession, user: User, redis: Redis, wallet_request: CreateWalletRequest) -> Wallet:
     try:
-        wallet = repository_wallets.add_wallet(session, user.id, wallet_request.name, wallet_request.initial_balance)
-        session.commit()
+        wallet = await repository_wallets.add_wallet(session, user.id, wallet_request.name, wallet_request.initial_balance)
+        await session.commit()
     except IntegrityError:
-        session.rollback()
+        await session.rollback()
         raise WalletAlreadyExists(wallet_request.name) from None
     logger.info("Created wallet '%s' with balance %s", wallet.name, wallet.balance)
     return wallet

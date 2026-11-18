@@ -2,15 +2,15 @@ import uuid
 from decimal import Decimal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_api.repository.models.operation import Operation
 from fast_api.enums.operation_type import OperationType
 from fast_api.repository.models.wallet import Wallet
 
 
-def add_operation(
-    session: Session,
+async def add_operation(
+    session: AsyncSession,
     *,
     wallet_id: uuid.UUID,
     amount: Decimal,
@@ -30,12 +30,12 @@ def add_operation(
         transfer_to_name=transfer_to_name,
     )
     session.add(operation)
-    session.flush()
+    await session.flush()
     return operation
 
 
-def list_operations(
-    session: Session, user_id: uuid.UUID, wallet_name: str | None = None
+async def list_operations(
+    session: AsyncSession, user_id: uuid.UUID, wallet_name: str | None = None
 ) -> list[tuple[Operation, str]]:
     statement = (
         select(Operation, Wallet.name)
@@ -45,4 +45,5 @@ def list_operations(
     )
     if wallet_name is not None:
         statement = statement.where(Wallet.name == wallet_name)
-    return [(operation, name) for operation, name in session.execute(statement).all()]
+    result = await session.execute(statement)
+    return [(operation, name) for operation, name in result.all()]
