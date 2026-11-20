@@ -1,7 +1,7 @@
 from datetime import timedelta, datetime, timezone
 from typing import Annotated, Any
 from uuid import UUID, uuid4
-
+from fastapi import Request
 import jwt
 from redis.asyncio import Redis
 
@@ -13,7 +13,6 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 
 from fast_api.repository import users as repository_users
 from fast_api.utils.config import settings
-from fast_api.utils.log_manager import logger
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/user/login")
 ALGORITHM = "HS256"
@@ -47,8 +46,9 @@ def create_access_token(
     return encoded_jwt
 
 
-async def revoke_token(redis: RedisDep, token: str = Depends(oauth2_scheme)) -> None:
+async def revoke_token(request: Request, redis: RedisDep) -> None:
     try:
+        token = request.cookies.get("access_token")
         # Декодируем токен (проверяем подпись, но игнорируем истечение срока, если нужно)
         payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM])
     except jwt.InvalidTokenError:
@@ -108,8 +108,9 @@ async def is_token_revoked(payload: dict, redis: Redis) -> bool:
     return False
 
 
-async def get_current_user(session: CurrentSession, redis: RedisDep, token: str = Depends(oauth2_scheme)) -> User:
+async def get_current_user(request: Request, session: CurrentSession, redis: RedisDep) -> User:
     try:
+        token = request.cookies.get("access_token")
         payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM])
 
         jti = payload.get("jti")
@@ -141,7 +142,17 @@ async def get_current_user(session: CurrentSession, redis: RedisDep, token: str 
                     "WWW-Authenticate": "Bearer"
                 },
             )
-        user: User | None = await repository_users.get_user_by_userid(session, UUID(user_id))
+        try:
+            normalized_id: UUID = UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=401,
+                detail="Такого пользователя нет",
+                headers={
+                    "WWW-Authenticate": "Bearer"
+                },
+            )
+        user: User | None = await repository_users.get_user_by_userid(session, normalized_id)
         if user is None:
             raise HTTPException(
                 status_code=401,

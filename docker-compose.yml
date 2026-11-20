@@ -21,6 +21,23 @@ services:
     volumes:
       - redis_data:/data            # Папка на вашем ПК, где Redis будет хранить файлы (чтобы не пропали при удалении контейнера)
 
+  # Одноразовый контейнер, который накатывает миграции и завершается
+  migrations:
+    build: .
+    command: alembic upgrade head
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy # Ждет полной готовности БД
+
+  app:
+    build: .
+    command: python -m fast_api
+    env_file: .env
+    depends_on:
+      migrations:
+        condition: service_completed_successfully # Запустится только если миграции прошли успешно
+
 volumes:
   postgres_data:
   redis_data:

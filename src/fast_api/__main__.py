@@ -2,12 +2,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from redis.asyncio import Redis
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
+from fast_api.api.dependencies.limiter import limiter
 from fast_api.api.dependencies.redis_client import create_redis_pool
 from fast_api.api.exception_handlers import register_exception_handlers
 from fast_api.api.v1.api import api_router
 from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
-from fast_api.repository.database import init_db
+# from fast_api.repository.database import init_db
 from fast_api.utils.config import settings
 from fast_api.utils.log_manager import setup_logging
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +28,7 @@ setup_logging()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     setup_logging()
-    await init_db()
+    # await init_db()
     # Создаем один экземпляр на все приложение
     coin_market_cap_client: CoinMarketCapClient = CoinMarketCapClient(
         base_url="https://pro-api.coinmarketcap.com",
@@ -37,6 +40,9 @@ async def lifespan(_app: FastAPI):
     redis_client = Redis(connection_pool=pool)
     await redis_client.ping()  # Упадет при старте, если Redis недоступен
     _app.state.redis = redis_client
+
+    _app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     yield
     # Закрываем aiohttp.ClientSession при выключении

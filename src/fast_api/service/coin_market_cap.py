@@ -16,6 +16,7 @@ def _one(raw: object) -> dict | None:
 async def get_cryptocurrencies(
     coin_market_cap_client: CoinMarketCapClient,
 ) -> list[CryptocurrencyResponse]:
+    print("qwewqeqweqwe")
     cryptocurrencies = await coin_market_cap_client.get_listings()
     if not cryptocurrencies:
         raise HTTPException(status_code=404, detail="Cryptocurrencies not found")

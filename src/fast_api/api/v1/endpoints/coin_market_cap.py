@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from fast_api.api.dependencies.authorization import CurrentUser, get_current_user
+from fast_api.api.dependencies.authorization import get_current_user
 from fast_api.api.dependencies.crypto import CurrentCoinMarketCapClient
 from fast_api.schemas.cryptocyrency_response import CryptocurrencyResponse
 from fast_api.service import coin_market_cap as coin_market_cap_service

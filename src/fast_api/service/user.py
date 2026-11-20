@@ -6,6 +6,8 @@ from fast_api.api.dependencies.security import password_hash
 from fast_api.repository.models.user import User
 from fast_api.repository import users as repository_users
 from fastapi import HTTPException
+from fastapi import Request
+FAKE_HASH = password_hash.hash("dummy_password_for_timing_protection")
 
 
 async def create_user(session: AsyncSession, _login, password) -> User:
@@ -20,6 +22,13 @@ async def create_user(session: AsyncSession, _login, password) -> User:
 async def login(session: AsyncSession, _login, password) -> str:
     user: User = await repository_users.get_user_by_username(session, _login)
     if not user:
+        print("нет пользователя в бд", _login, password)
+        """
+        Защита от Timing Attacks: При проверке несуществующего пользователя 
+        вызывается функция проверки хеша на фиктивном хеше,
+        чтобы время ответа сервера не выдавало наличие email в базе.
+        """
+        password_hash.verify(password, FAKE_HASH)
         raise HTTPException(
             status_code=401,
             detail="Неверный email или пароль",
@@ -29,6 +38,7 @@ async def login(session: AsyncSession, _login, password) -> str:
         )
 
     if not password_hash.verify(password, user.hashed_password):
+        print("Пароль говна поел")
         raise HTTPException(
             status_code=401,
             detail="Неверный email или пароль",
@@ -40,8 +50,8 @@ async def login(session: AsyncSession, _login, password) -> str:
     return token
 
 
-async def logout(redis: Redis, token: str):
-    await revoke_token(redis, token)
+async def logout(request: Request, redis: Redis):
+    await revoke_token(request, redis)
     return {"message": "Вы успешно вышли из системы"}
 
 
