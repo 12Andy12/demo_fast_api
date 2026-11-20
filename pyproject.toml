@@ -110,3 +110,8 @@ indent-width = 4
 quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
