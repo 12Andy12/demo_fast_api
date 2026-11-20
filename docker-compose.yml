@@ -11,32 +11,54 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-  redis:
-    image: redis:8-alpine          # Берем легкий официальный образ Redis 7 версии
-    container_name: my-redis        # Даем понятное имя контейнеру
-    restart: unless-stopped         # Автоматически перезапускать, если упадет или перезагрузится ПК
-    ports:
-      - "6379:6379"                 # Пробрасываем порт: [порт_на_вашем_ПК]:[порт_внутри_контейнера]
-    command: redis-server --appendonly yes  # Включаем сохранение данных на диск
-    volumes:
-      - redis_data:/data            # Папка на вашем ПК, где Redis будет хранить файлы (чтобы не пропали при удалении контейнера)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_user -d app_db"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
-  # Одноразовый контейнер, который накатывает миграции и завершается
+  redis:
+    image: redis:8-alpine
+    container_name: my-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   migrations:
     build: .
     command: alembic upgrade head
     env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://app_user:strong_password@db:5432/app_db
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       db:
-        condition: service_healthy # Ждет полной готовности БД
+        condition: service_healthy
 
   app:
     build: .
-    command: python -m fast_api
+    command: python -m fast_api --host 0.0.0.0 --port 8000
     env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://app_user:strong_password@db:5432/app_db
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
     depends_on:
       migrations:
-        condition: service_completed_successfully # Запустится только если миграции прошли успешно
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
 volumes:
   postgres_data:
