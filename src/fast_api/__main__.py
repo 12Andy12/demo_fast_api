@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi_cache import FastAPICache
+from fastapi_cache.backends.redis import RedisBackend
 from redis.asyncio import Redis
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -40,9 +42,12 @@ async def lifespan(_app: FastAPI):
     redis_client = Redis(connection_pool=pool)
     await redis_client.ping()  # Упадет при старте, если Redis недоступен
     _app.state.redis = redis_client
+    # Клиент Redis создаётся заново на каждый lifespan, бэкенд кеша должен смотреть на него.
+    FastAPICache.reset()
+    FastAPICache.init(RedisBackend(redis_client), prefix="api-cache")
 
     _app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    _app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     yield
     # Закрываем aiohttp.ClientSession при выключении

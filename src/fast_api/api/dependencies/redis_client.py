@@ -9,10 +9,20 @@ from fast_api.utils.config import settings
 def create_redis_pool() -> ConnectionPool:
     return ConnectionPool.from_url(
         str(settings().REDIS_URL),
-        decode_responses=True,  # Чтобы получать str вместо bytes
+        decode_responses=False,  # FastAPICache хранит bytes; строки декодируем сами
         max_connections=20,
         maint_notifications_config=MaintNotificationsConfig(enabled=False),
     )
+
+
+def encode_redis(value: str) -> bytes:
+    return value.encode("utf-8")
+
+
+def decode_redis(value: bytes | str) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8")
+    return value
 
 
 async def get_redis(request: Request) -> AsyncGenerator[Redis, None]:

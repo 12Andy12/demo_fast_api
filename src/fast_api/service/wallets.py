@@ -1,4 +1,3 @@
-from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +21,7 @@ async def get_wallet(session: AsyncSession, user: User, wallet_name: str) -> Wal
     return wallet
 
 
-async def create_wallet(session: AsyncSession, user: User, redis: Redis, wallet_request: CreateWalletRequest) -> Wallet:
+async def create_wallet(session: AsyncSession, user: User, wallet_request: CreateWalletRequest) -> Wallet:
     try:
         wallet = await repository_wallets.add_wallet(session, user.id, wallet_request.name, wallet_request.initial_balance)
         await session.commit()

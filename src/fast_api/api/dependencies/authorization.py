@@ -5,7 +5,7 @@ from fastapi import Request
 import jwt
 from redis.asyncio import Redis
 
-from fast_api.api.dependencies.redis_client import RedisDep
+from fast_api.api.dependencies.redis_client import RedisDep, decode_redis, encode_redis
 from fast_api.repository.database import CurrentSession
 from fast_api.repository.models.user import User
 from fastapi import Depends, HTTPException
@@ -78,7 +78,7 @@ async def revoke_token(request: Request, redis: RedisDep) -> None:
 
     # Сохраняем в Redis только если токен еще не протух
     if time_to_live > 0:
-        await redis.setex(name=f"blacklist:{jti}", time=time_to_live, value="revoked")
+        await redis.setex(name=f"blacklist:{jti}", time=time_to_live, value=encode_redis("revoked"))
 
 
 async def revoke_all_user_tokens(redis: Redis, user_id: int | str, ) -> None:
@@ -86,7 +86,7 @@ async def revoke_all_user_tokens(redis: Redis, user_id: int | str, ) -> None:
     await redis.setex(
         name=f"user_revoked_at:{user_id}",
         time=settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        value=str(now),
+        value=encode_redis(str(now)),
     )
 
 
@@ -102,7 +102,7 @@ async def is_token_revoked(payload: dict, redis: Redis) -> bool:
     # 2. Массовый отзыв (logout_all или смена пароля)
     if user_id and iat:
         revoked_at = await redis.get(f"user_revoked_at:{user_id}")
-        if revoked_at and int(iat) <= int(revoked_at):
+        if revoked_at is not None and int(iat) <= int(decode_redis(revoked_at)):
             return True
 
     return False
