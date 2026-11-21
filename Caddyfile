@@ -1,0 +1,19 @@
+# SITE_ADDRESS пустой — HTTP на 80 порту (заход по IP).
+# SITE_ADDRESS=example.com — Caddy сам выпускает сертификат.
+{$SITE_ADDRESS::80} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy app:8000
+	}
+
+	# Браузер просит /files/<бакет>/<ключ>, MinIO ждёт /<бакет>/<ключ>.
+	handle /files/* {
+		uri strip_prefix /files
+		reverse_proxy minio:9000
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+}

@@ -1,3 +1,9 @@
+# Клон фронта должен лежать рядом с этим репозиторием: ../my-app
+#   git clone <этот репозиторий> fast_api_test
+#   git clone <фронт> my-app
+#   cp .env.example .env
+#   docker compose up -d --build
+
 services:
   db:
     image: postgres:17-alpine
@@ -7,8 +13,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,8 +26,6 @@ services:
     image: redis:8-alpine
     container_name: my-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       # redis-cli в healthcheck читает пароль отсюда, а не из аргументов процесса
@@ -41,9 +43,6 @@ services:
     image: minio/minio:latest
     container_name: project_minio
     restart: unless-stopped
-    ports:
-      - "9000:9000" # API для S3
-      - "9001:9001" # Веб-админка
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
@@ -91,8 +90,6 @@ services:
       POSTGRES_HOST: db
       REDIS_HOST: redis
       S3_ENDPOINT_URL: http://minio:9000
-    ports:
-      - "8000:8000"
     restart: unless-stopped
     depends_on:
       migrations:
@@ -102,7 +99,31 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  web:
+    build:
+      context: ${FRONTEND_DIR:-../my-app}
+      dockerfile: Dockerfile
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+      - web
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
+  caddy_data:
+  caddy_config:
