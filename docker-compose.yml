@@ -40,7 +40,9 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    # minio/minio с Docker Hub снят, quay.io/minio/minio без логина не отдаётся.
+    # Silo — совместимый S3-сервер с тем же API и клиентом mc.
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: project_minio
     restart: unless-stopped
     environment:
@@ -50,14 +52,14 @@ services:
       - minio_data:/data
     command: server /data --console-address ":9001"
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "silo", "healthcheck", "ready"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 5s
 
   minio-init:
-    image: minio/mc:latest
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: project_minio_init
     env_file: .env
     depends_on:
