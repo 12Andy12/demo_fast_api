@@ -16,7 +16,6 @@ dependencies = [
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.15.1",
-    "pytest>=9.2.0",
     "python-multipart>=0.0.34",
     "redis>=8.1.0",
     "rich>=15.0.0",
@@ -115,5 +114,6 @@ line-ending = "auto"
 [dependency-groups]
 dev = [
     "aiosqlite>=0.21.0",
+    "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
