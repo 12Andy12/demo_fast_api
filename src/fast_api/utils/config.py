@@ -33,9 +33,11 @@ class Settings(BaseSettings):
     COIN_MARKET_CAP_API_KEY: SecretStr = Field(..., min_length=1)
     SECRET_KEY: StrongSecretKey = Field(..., description="Ключ для подписи JWT (HS256)")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    # Пример значения в .env: REDIS_URL=redis://localhost:6379/0
-    # Если с паролем: redis://:password@localhost:6379/0
-    REDIS_URL: RedisDsn = "redis://localhost:6379/0"
+    # С хоста: localhost, в сети compose: redis
+    REDIS_HOST: str = "localhost"
+    REDIS_PORT: int = 6379
+    REDIS_DB: int = 0
+    REDIS_PASSWORD: SecretStr = Field(..., min_length=1)
     # API S3. С хоста: http://localhost:9000, в docker-сети: http://minio:9000
     S3_ENDPOINT_URL: str
     # Базовый URL, с которого браузер скачивает публичные объекты
@@ -54,6 +56,17 @@ class Settings(BaseSettings):
             host=self.POSTGRES_HOST,
             port=self.POSTGRES_PORT,
             path=self.POSTGRES_DB,
+        )
+
+    @computed_field
+    @property
+    def REDIS_URL(self) -> RedisDsn:
+        return RedisDsn.build(
+            scheme="redis",
+            host=self.REDIS_HOST,
+            port=self.REDIS_PORT,
+            password=self.REDIS_PASSWORD.get_secret_value(),
+            path=str(self.REDIS_DB),
         )
 
     model_config = SettingsConfigDict(
