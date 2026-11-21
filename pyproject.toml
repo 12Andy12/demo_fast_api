@@ -114,5 +114,6 @@ line-ending = "auto"
 
 [dependency-groups]
 dev = [
+    "aiosqlite>=0.21.0",
     "ruff>=0.17.6",
 ]
