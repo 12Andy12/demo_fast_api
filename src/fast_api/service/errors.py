@@ -27,3 +27,18 @@ class InsufficientFunds(DomainError):
 class SameWalletTransfer(DomainError):
     def __init__(self) -> None:
         super().__init__("Can not transfer to the same wallet")
+
+
+class InvalidAvatar(DomainError):
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+
+
+class AvatarNotFound(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Аватар не найден")
+
+
+class StorageUnavailable(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Хранилище файлов недоступно")

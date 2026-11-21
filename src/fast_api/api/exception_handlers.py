@@ -4,20 +4,26 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from fast_api.service.errors import (
+    AvatarNotFound,
     DomainError,
     InsufficientFunds,
+    InvalidAvatar,
     InvalidWalletName,
     SameWalletTransfer,
+    StorageUnavailable,
     WalletAlreadyExists,
     WalletNotFound,
 )
 
 _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     InvalidWalletName: 400,
+    InvalidAvatar: 400,
     InsufficientFunds: 400,
     SameWalletTransfer: 400,
     WalletNotFound: 404,
+    AvatarNotFound: 404,
     WalletAlreadyExists: 409,
+    StorageUnavailable: 502,
 }
 
 

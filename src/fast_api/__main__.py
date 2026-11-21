@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.redis import RedisBackend
 from redis.asyncio import Redis
@@ -12,10 +13,11 @@ from fast_api.api.dependencies.redis_client import create_redis_pool
 from fast_api.api.exception_handlers import register_exception_handlers
 from fast_api.api.v1.api import api_router
 from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
+from fast_api.clients.s3_storage import S3Storage
+
 # from fast_api.repository.database import init_db
 from fast_api.utils.config import settings
 from fast_api.utils.log_manager import setup_logging
-from fastapi.middleware.cors import CORSMiddleware
 
 ORIGINS = [
     "http://localhost:5173",
@@ -42,6 +44,10 @@ async def lifespan(_app: FastAPI):
     redis_client = Redis(connection_pool=pool)
     await redis_client.ping()  # Упадет при старте, если Redis недоступен
     _app.state.redis = redis_client
+
+    s3_storage = S3Storage.from_settings()
+    await s3_storage.connect()
+    _app.state.s3_storage = s3_storage
     # Клиент Redis создаётся заново на каждый lifespan, бэкенд кеша должен смотреть на него.
     FastAPICache.reset()
     FastAPICache.init(RedisBackend(redis_client), prefix="api-cache")
@@ -52,6 +58,7 @@ async def lifespan(_app: FastAPI):
     yield
     # Закрываем aiohttp.ClientSession при выключении
     await coin_market_cap_client.close()
+    await s3_storage.close()
     await redis_client.aclose()
     await pool.aclose()
 

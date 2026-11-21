@@ -1,16 +1,29 @@
-from fastapi import Response, Request
+from typing import Annotated
 
-from fast_api.api.dependencies.authorization import get_current_user, LoginFormData, CurrentUser
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
+
+from fast_api.api.dependencies.authorization import CurrentUser, LoginFormData, get_current_user
 from fast_api.api.dependencies.limiter import limiter
 from fast_api.api.dependencies.redis_client import RedisDep
-from fast_api.schemas.user_response import UserResponse
-from fastapi import APIRouter, Depends
-
+from fast_api.api.dependencies.s3 import CurrentS3Storage
 from fast_api.repository.database import CurrentSession
+from fast_api.schemas.user_response import AvatarResponse, RegisterResponse, UserResponse
+from fast_api.service import avatars as avatars_service
 from fast_api.service import user as user_service
 from fast_api.utils.config import settings
 
 router = APIRouter(prefix="/user", tags=["user"])
+
+
+def _set_access_cookie(response: Response, access_token: str) -> None:
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        samesite="lax",
+        secure=False,
+        max_age=settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
 
 
 @router.post("/create", response_model=UserResponse)
@@ -20,14 +33,67 @@ async def create_user(
     session: CurrentSession,
     form_data: LoginFormData,
 ) -> UserResponse:
-    return await user_service.create_user(session, form_data.username, form_data.password)
+    created = await user_service.create_user(session, form_data.username, form_data.password)
+    return user_service.to_response(created)
+
+
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("3/hour")
+async def register(
+    request: Request,
+    response: Response,
+    session: CurrentSession,
+    form_data: LoginFormData,
+) -> RegisterResponse:
+    user, access_token = await user_service.register(session, form_data.username, form_data.password)
+    _set_access_cookie(response, access_token)
+    return RegisterResponse(access_token=access_token, user=user_service.to_response(user))
 
 
 @router.get("/me", response_model=UserResponse)
 async def get_me(
     user: CurrentUser,
 ) -> UserResponse:
-    return UserResponse(id=user.id, login=user.login)
+    return user_service.to_response(user)
+
+
+@router.post("/avatar", response_model=AvatarResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/hour")
+async def upload_avatar(
+    request: Request,
+    session: CurrentSession,
+    user: CurrentUser,
+    storage: CurrentS3Storage,
+    file: Annotated[UploadFile, File()],
+) -> AvatarResponse:
+    data = await file.read(avatars_service.MAX_AVATAR_BYTES + 1)
+    url = await avatars_service.upload_avatar(session, storage, user, data)
+    return AvatarResponse(url=url)
+
+
+@router.get("/avatar/url", response_model=AvatarResponse)
+async def get_avatar_url(user: CurrentUser) -> AvatarResponse:
+    return AvatarResponse(url=avatars_service.get_avatar_url(user))
+
+
+@router.get(
+    "/avatar",
+    responses={200: {"content": {"image/*": {}}}, 404: {"description": "Аватар не найден"}},
+)
+async def get_avatar(user: CurrentUser, storage: CurrentS3Storage) -> Response:
+    body, content_type = await avatars_service.get_avatar(storage, user)
+    return Response(content=body, media_type=content_type, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.delete("/avatar", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("30/hour")
+async def delete_avatar(
+    request: Request,
+    session: CurrentSession,
+    user: CurrentUser,
+    storage: CurrentS3Storage,
+) -> None:
+    await avatars_service.delete_avatar(session, storage, user)
 
 
 @router.post("/login")
@@ -39,14 +105,7 @@ async def login(
     form_data: LoginFormData,
 ):
     access_token = await user_service.login(session, form_data.username, form_data.password)
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,  # Защита от XSS (JS не сможет прочитать куку)
-        samesite="lax",  # Защита от CSRF
-        secure=False,  # Поставьте True в продакшене (требует HTTPS)
-        max_age=settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60  # Время жизни в секундах
-    )
+    _set_access_cookie(response, access_token)
     return {"message": "Вход выполнен"}
 
 
@@ -55,11 +114,7 @@ async def login(
     dependencies=[Depends(get_current_user)],
 )
 @limiter.limit("5/minute")
-async def logout(
-    response: Response,
-    request: Request,
-    redis: RedisDep
-):
+async def logout(response: Response, request: Request, redis: RedisDep):
     await user_service.logout(request, redis)
     response.delete_cookie(key="access_token")
     return {"message": "Вы успешно вышли из системы"}

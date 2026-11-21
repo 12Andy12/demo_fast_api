@@ -20,3 +20,8 @@ async def create_user(session: AsyncSession, login: str, password) -> User:
     session.add(_new_user)
     await session.flush()
     return _new_user
+
+
+async def set_avatar_key(session: AsyncSession, user: User, avatar_key: str | None) -> None:
+    user.avatar_key = avatar_key
+    await session.flush()

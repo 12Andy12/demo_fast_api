@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # Пример значения в .env: REDIS_URL=redis://localhost:6379/0
     # Если с паролем: redis://:password@localhost:6379/0
     REDIS_URL: RedisDsn = "redis://localhost:6379/0"
+    # API S3. С хоста: http://localhost:9000, в docker-сети: http://minio:9000
+    S3_ENDPOINT_URL: str
+    # Базовый URL, с которого браузер скачивает публичные объекты
+    S3_PUBLIC_URL: str
+    S3_ACCESS_KEY: SecretStr
+    S3_SECRET_KEY: SecretStr
+    S3_BUCKET_NAME: str
 
     @computed_field
     @property

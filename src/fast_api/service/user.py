@@ -1,13 +1,19 @@
+from fastapi import HTTPException, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_api.api.dependencies.authorization import create_access_token, revoke_token, revoke_all_user_tokens
+from fast_api.api.dependencies.authorization import create_access_token, revoke_all_user_tokens, revoke_token
 from fast_api.api.dependencies.security import password_hash
-from fast_api.repository.models.user import User
 from fast_api.repository import users as repository_users
-from fastapi import HTTPException
-from fastapi import Request
+from fast_api.repository.models.user import User
+from fast_api.schemas.user_response import UserResponse
+from fast_api.service.avatars import public_avatar_url
+
 FAKE_HASH = password_hash.hash("dummy_password_for_timing_protection")
+
+
+def to_response(user: User) -> UserResponse:
+    return UserResponse(id=user.id, login=user.login, avatar_url=public_avatar_url(user.avatar_key))
 
 
 async def create_user(session: AsyncSession, _login, password) -> User:
@@ -17,6 +23,11 @@ async def create_user(session: AsyncSession, _login, password) -> User:
     _new_user: User = await repository_users.create_user(session, _login, password)
     await session.commit()
     return _new_user
+
+
+async def register(session: AsyncSession, _login: str, password: str) -> tuple[User, str]:
+    user = await create_user(session, _login, password)
+    return user, create_access_token(subject=user.id)
 
 
 async def login(session: AsyncSession, _login, password) -> str:
@@ -32,9 +43,7 @@ async def login(session: AsyncSession, _login, password) -> str:
         raise HTTPException(
             status_code=401,
             detail="Неверный email или пароль",
-            headers={
-                "WWW-Authenticate": "Bearer"
-            },
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     if not password_hash.verify(password, user.hashed_password):
@@ -42,9 +51,7 @@ async def login(session: AsyncSession, _login, password) -> str:
         raise HTTPException(
             status_code=401,
             detail="Неверный email или пароль",
-            headers={
-                "WWW-Authenticate": "Bearer"
-            },
+            headers={"WWW-Authenticate": "Bearer"},
         )
     token = create_access_token(subject=user.id)
     return token
