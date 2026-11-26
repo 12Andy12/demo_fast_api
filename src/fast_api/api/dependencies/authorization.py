@@ -1,17 +1,17 @@
-from datetime import timedelta, datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 from uuid import UUID, uuid4
-from fastapi import Request
+
 import jwt
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_api.api.dependencies.redis_client import RedisDep, decode_redis, encode_redis
+from fast_api.repository import users as repository_users
 from fast_api.repository.database import CurrentSession
 from fast_api.repository.models.user import User
-from fastapi import Depends, HTTPException
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-
-from fast_api.repository import users as repository_users
 from fast_api.utils.config import settings
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/user/login")
@@ -108,76 +108,52 @@ async def is_token_revoked(payload: dict, redis: Redis) -> bool:
     return False
 
 
+class TokenRejected(Exception):
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(detail)
+
+
+async def authenticate(token: str | None, session: AsyncSession, redis: Redis) -> tuple[User, dict[str, Any]]:
+    """Та же проверка, что у HTTP-сессии. Для сокета ошибка не становится HTTPException."""
+    try:
+        payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        raise TokenRejected("Срок действия токена истек") from None
+    except jwt.PyJWTError:
+        raise TokenRejected("Ошибка проверки токена") from None
+
+    jti = payload.get("jti")
+    if not jti:
+        raise TokenRejected("В токене отсутствует jti")
+
+    if await is_token_revoked(payload, redis):
+        raise TokenRejected("Токен был отозван")
+
+    user_id: str | None = payload.get("sub")
+    if user_id is None:
+        raise TokenRejected("Невалидный токен")
+    try:
+        normalized_id = UUID(user_id)
+    except ValueError:
+        raise TokenRejected("Такого пользователя нет") from None
+
+    user = await repository_users.get_user_by_userid(session, normalized_id)
+    if user is None:
+        raise TokenRejected("Такого пользователя нет")
+    return user, payload
+
+
 async def get_current_user(request: Request, session: CurrentSession, redis: RedisDep) -> User:
     try:
-        token = request.cookies.get("access_token")
-        payload = jwt.decode(token, settings().SECRET_KEY.get_secret_value(), algorithms=[ALGORITHM])
-
-        jti = payload.get("jti")
-        if not jti:
-            raise HTTPException(
-                status_code=401,
-                detail="В токене отсутствует jti",
-                headers={
-                    "WWW-Authenticate": "Bearer"
-                },
-            )
-
-        is_revoked = await is_token_revoked(payload, redis)
-        if is_revoked:
-            raise HTTPException(
-                status_code=401,
-                detail="Токен был отозван",
-                headers={
-                    "WWW-Authenticate": "Bearer"
-                },
-            )
-
-        user_id: str | None = payload.get("sub")
-        if user_id is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Невалидный токен",
-                headers={
-                    "WWW-Authenticate": "Bearer"
-                },
-            )
-        try:
-            normalized_id: UUID = UUID(user_id)
-        except ValueError:
-            raise HTTPException(
-                status_code=401,
-                detail="Такого пользователя нет",
-                headers={
-                    "WWW-Authenticate": "Bearer"
-                },
-            )
-        user: User | None = await repository_users.get_user_by_userid(session, normalized_id)
-        if user is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Такого пользователя нет",
-                headers={
-                    "WWW-Authenticate": "Bearer"
-                },
-            )
-        return user
-    except jwt.ExpiredSignatureError:
+        user, _payload = await authenticate(request.cookies.get("access_token"), session, redis)
+    except TokenRejected as exc:
         raise HTTPException(
             status_code=401,
-            detail="Срок действия токена истек",
-            headers={
-                "WWW-Authenticate": "Bearer"
-            },
-        )
-    except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=401,
-            detail="Ошибка проверки токена",
-            headers={
-                "WWW-Authenticate": "Bearer"
-            },
-        )
+            detail=exc.detail,
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+    return user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

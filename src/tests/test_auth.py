@@ -52,6 +52,9 @@ PROTECTED_REQUESTS = [
     ),
     ("GET", "/api/v1/coin_market_cap/cryptocurrency", None, None),
     ("GET", "/api/v1/coin_market_cap/cryptocurrency/1", None, None),
+    ("POST", "/api/v1/conversations", {"login": "alice"}, None),
+    ("GET", "/api/v1/conversations", None, None),
+    ("GET", "/api/v1/conversations/11111111-1111-1111-1111-111111111111/messages", None, None),
 ]
 
 

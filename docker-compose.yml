@@ -86,7 +86,9 @@ services:
 
   app:
     build: .
-    command: python -m fast_api --host 0.0.0.0 --port 8000
+    # Сжатие permessage-deflate с окном 12 бит Chrome переваривает, Safari на телефоне нет:
+    # кадры с телефона не доходят до сервера, обратные доходят.
+    command: python -m fast_api --host 0.0.0.0 --port 8000 --ws-per-message-deflate false
     env_file: .env
     environment:
       POSTGRES_HOST: db

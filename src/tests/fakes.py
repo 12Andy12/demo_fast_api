@@ -3,6 +3,10 @@
 Живут в памяти процесса. Тесты не ходят в docker и не портят рабочие данные.
 """
 
+from __future__ import annotations
+
+import asyncio
+
 from fast_api.clients.s3_storage import S3ObjectNotFound, S3StorageError
 
 
@@ -17,6 +21,7 @@ class MemoryRedis:
     def __init__(self) -> None:
         self.store: dict[str, bytes] = {}
         self.ttl: dict[str, int | None] = {}
+        self._listeners: dict[str, set[_MemoryPubSub]] = {}
 
     async def get(self, key: str) -> bytes | None:
         return self.store.get(key)
@@ -38,6 +43,60 @@ class MemoryRedis:
 
     async def aclose(self) -> None:
         return None
+
+    def pubsub(self) -> _MemoryPubSub:
+        return _MemoryPubSub(self)
+
+    async def publish(self, channel: str, message: bytes | str) -> int:
+        payload = message if isinstance(message, bytes) else message.encode("utf-8")
+        listeners = list(self._listeners.get(channel, ()))
+        for listener in listeners:
+            await listener.push(channel, payload)
+        return len(listeners)
+
+
+class _MemoryPubSub:
+    """Очередь вместо Redis Pub/Sub. Слушатель видит только каналы, на которые подписался."""
+
+    def __init__(self, redis: MemoryRedis) -> None:
+        self._redis = redis
+        self._channels: set[str] = set()
+        self._queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+
+    async def subscribe(self, *channels: str) -> None:
+        for channel in channels:
+            self._channels.add(channel)
+            self._redis._listeners.setdefault(channel, set()).add(self)
+            await self._queue.put({"type": "subscribe", "pattern": None, "channel": channel.encode(), "data": 1})
+
+    async def unsubscribe(self, *channels: str) -> None:
+        names = channels or tuple(self._channels)
+        for channel in names:
+            self._channels.discard(channel)
+            bucket = self._redis._listeners.get(channel)
+            if bucket is not None:
+                bucket.discard(self)
+            await self._queue.put({"type": "unsubscribe", "pattern": None, "channel": channel.encode(), "data": 0})
+
+    async def push(self, channel: str, payload: bytes) -> None:
+        if channel not in self._channels:
+            return
+        await self._queue.put({"type": "message", "pattern": None, "channel": channel.encode(), "data": payload})
+
+    async def listen(self):
+        while True:
+            message = await self._queue.get()
+            if message is None:
+                return
+            yield message
+
+    async def aclose(self) -> None:
+        for channel in list(self._channels):
+            bucket = self._redis._listeners.get(channel)
+            if bucket is not None:
+                bucket.discard(self)
+        self._channels.clear()
+        await self._queue.put(None)
 
 
 class FakeS3:

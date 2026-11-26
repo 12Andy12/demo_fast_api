@@ -21,14 +21,15 @@ from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import event
+from sqlalchemy import Integer, event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from fast_api.__main__ import app
 from fast_api.api.dependencies.limiter import limiter
+from fast_api.api.infrastructure.chat_hub import ChatHub
 from fast_api.repository.database import Base, get_db
-from fast_api.repository.models import Operation, User, Wallet
+from fast_api.repository.models import Conversation, ConversationMember, Message, Operation, User, Wallet
 from tests.fakes import FakeCoinMarketCap, FakeS3, MemoryRedis
 
 
@@ -66,7 +67,9 @@ def _sqlite_engine() -> AsyncEngine:
 @asynccontextmanager
 async def test_lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     # Ссылка на модели регистрирует таблицы в Base.metadata до create_all.
-    _ = (User, Wallet, Operation)
+    _ = (User, Wallet, Operation, Conversation, ConversationMember, Message)
+    # В Postgres это BIGINT IDENTITY. SQLite подставляет id только колонке INTEGER PRIMARY KEY.
+    Message.__table__.c.id.type = Integer()
     engine = _sqlite_engine()
     # Сессия запроса и сессия проверки в тесте делят этот engine, поэтому commit виден обеим.
     _app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
@@ -74,6 +77,10 @@ async def test_lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         await connection.run_sync(Base.metadata.create_all)
 
     _app.state.redis = MemoryRedis()
+    _app.state.chat_heartbeat_seconds = 30
+    chat_hub = ChatHub()
+    _app.state.chat_hub = chat_hub
+    await chat_hub.start(_app.state.redis)
     _app.state.s3_storage = FakeS3()
     _app.state.coin_market_cap_client = FakeCoinMarketCap()
     # Обработчик 429 читает app.state.limiter. Без этой строки он упадёт, когда лимит включат.
@@ -86,6 +93,7 @@ async def test_lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     try:
         yield
     finally:
+        await chat_hub.stop()
         FastAPICache.reset()
         await engine.dispose()
 

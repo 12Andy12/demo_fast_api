@@ -11,6 +11,7 @@ from slowapi.errors import RateLimitExceeded
 from fast_api.api.dependencies.limiter import limiter
 from fast_api.api.dependencies.redis_client import create_redis_pool
 from fast_api.api.exception_handlers import register_exception_handlers
+from fast_api.api.infrastructure.chat_hub import ChatHub
 from fast_api.api.v1.api import api_router
 from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
 from fast_api.clients.s3_storage import S3Storage
@@ -44,6 +45,9 @@ async def lifespan(_app: FastAPI):
     redis_client = Redis(connection_pool=pool)
     await redis_client.ping()  # Упадет при старте, если Redis недоступен
     _app.state.redis = redis_client
+    chat_hub = ChatHub()
+    _app.state.chat_hub = chat_hub
+    await chat_hub.start(redis_client)
 
     s3_storage = S3Storage.from_settings()
     await s3_storage.connect()
@@ -57,6 +61,7 @@ async def lifespan(_app: FastAPI):
 
     yield
     # Закрываем aiohttp.ClientSession при выключении
+    await chat_hub.stop()
     await coin_market_cap_client.close()
     await s3_storage.close()
     await redis_client.aclose()
@@ -89,6 +94,9 @@ def main() -> None:
     uvicorn_config.LOGGING_CONFIG.update(uvicorn_log_config())
     if len(sys.argv) == 1 or sys.argv[1].startswith("-"):
         sys.argv.insert(1, "fast_api.__main__:app")
+    # Иначе uvicorn включает permessage-deflate с окном 12 бит, и Safari не может отправить кадр.
+    if "--ws-per-message-deflate" not in sys.argv:
+        sys.argv.extend(["--ws-per-message-deflate", "false"])
     uvicorn_main.main()
 
 

@@ -42,3 +42,33 @@ class AvatarNotFound(DomainError):
 class StorageUnavailable(DomainError):
     def __init__(self) -> None:
         super().__init__("Хранилище файлов недоступно")
+
+
+class PeerNotFound(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Пользователь не найден")
+
+
+class ChatWithSelf(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Нельзя начать чат с собой")
+
+
+class ConversationNotFound(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Диалог не найден")
+
+
+class EmptyMessage(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Сообщение не может быть пустым")
+
+
+class MessageTooLong(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Сообщение слишком длинное")
+
+
+class MessageNotFound(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Сообщение не найдено")
