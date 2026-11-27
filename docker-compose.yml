@@ -125,9 +125,38 @@ services:
       - app
       - web
 
+  alloy:
+    image: grafana/alloy:latest
+    container_name: project_alloy
+    restart: unless-stopped
+    # Образ запускается от пользователя alloy, а сокет Docker обычно доступен только root.
+    user: "0:0"
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    env_file: .env
+    environment:
+      PROMETHEUS_REMOTE_WRITE_URL: ${PROMETHEUS_REMOTE_WRITE_URL:-http://host.docker.internal:9090/api/v1/write}
+      LOKI_PUSH_URL: ${LOKI_PUSH_URL:-http://host.docker.internal:3100/loki/api/v1/push}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+      MONITORING_HOST: ${MONITORING_HOST:?Задайте MONITORING_HOST в .env}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - alloy_data:/var/lib/alloy/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:12345:12345"
+    depends_on:
+      - app
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
   caddy_data:
   caddy_config:
+  alloy_data:
