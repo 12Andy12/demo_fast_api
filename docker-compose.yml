@@ -1,8 +1,18 @@
-# Клон фронта должен лежать рядом с этим репозиторием: ../my-app
-#   git clone <этот репозиторий> fast_api_test
-#   git clone <фронт> my-app
 #   cp .env.example .env
+#
+# Сначала край: он создаёт сеть edge. Затем мониторинг: он создаёт observability.
+#   demo_infrastructure: docker compose up -d
+#   demo_monitoring:     docker compose up -d
+# Затем API, он создаёт сеть fast-api:
 #   docker compose up -d --build
+# Затем фронт (репозиторий my-app), он подключается к fast-api:
+#   docker compose up -d --build
+# Локально, с публикацией портов БД и API:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Порты 80 и 443 занимает край. Этот файл наружу их не публикует.
+# gateway принимает уже расшифрованный трафик и раскладывает /api, /files и сайт.
+# Сайт — контейнер web из compose фронта. Postgres и Redis живут здесь.
 
 services:
   db:
@@ -103,27 +113,21 @@ services:
       minio-init:
         condition: service_completed_successfully
 
-  web:
-    build:
-      context: ${FRONTEND_DIR:-../my-app}
-      dockerfile: Dockerfile
-    restart: unless-stopped
-
-  caddy:
+  # Вход проекта в сети edge. Имя project видит край и проксирует сюда весь хост.
+  # Сайт (web) приходит из compose фронта по сети fast-api.
+  gateway:
     image: caddy:2
     restart: unless-stopped
-    environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
-    ports:
-      - "80:80"
-      - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+    networks:
+      default: {}
+      fast-api: {}
+      edge:
+        aliases:
+          - project
     depends_on:
       - app
-      - web
 
   alloy:
     image: grafana/alloy:latest
@@ -138,25 +142,36 @@ services:
       - /etc/alloy/config.alloy
     env_file: .env
     environment:
-      PROMETHEUS_REMOTE_WRITE_URL: ${PROMETHEUS_REMOTE_WRITE_URL:-http://host.docker.internal:9090/api/v1/write}
-      LOKI_PUSH_URL: ${LOKI_PUSH_URL:-http://host.docker.internal:3100/loki/api/v1/push}
+      PROMETHEUS_REMOTE_WRITE_URL: ${PROMETHEUS_REMOTE_WRITE_URL:-http://prometheus:9090/api/v1/write}
+      LOKI_PUSH_URL: ${LOKI_PUSH_URL:-http://loki:3100/loki/api/v1/push}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
       MONITORING_HOST: ${MONITORING_HOST:?Задайте MONITORING_HOST в .env}
+      MONITORING_PROJECT: ${MONITORING_PROJECT:-fast-api}
     volumes:
       - ./config.alloy:/etc/alloy/config.alloy:ro
       - alloy_data:/var/lib/alloy/data
       - /var/run/docker.sock:/var/run/docker.sock
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    networks:
+      default: {}
+      observability: {}
     ports:
       - "127.0.0.1:12345:12345"
     depends_on:
       - app
 
+networks:
+  edge:
+    name: edge
+    external: true
+  observability:
+    name: observability
+    external: true
+  # Только gateway и контейнер web фронта. База сюда не входит.
+  fast-api:
+    name: fast-api
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
-  caddy_data:
-  caddy_config:
   alloy_data:

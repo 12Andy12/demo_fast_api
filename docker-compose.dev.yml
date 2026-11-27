@@ -1,9 +1,11 @@
 # Локальный запуск. На сервер этот файл не подхватывается сам.
-# docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+# Сначала demo_infrastructure и demo_monitoring, затем этот файл, затем my-app:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 #
 # С другого устройства в той же Wi-Fi:
-#   http://<ip-ноутбука>/       сайт (Caddy, порт 80 из основного файла)
+#   http://<ip-ноутбука>/       сайт (край, порт 80)
 #   http://<ip-ноутбука>:8000   API
+# Grafana: http://monitor.localhost/ на самом ноутбуке.
 # Postgres, Redis и MinIO остаются на 127.0.0.1: с телефона они не нужны.
 
 services:

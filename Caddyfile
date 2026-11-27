@@ -1,6 +1,6 @@
-# SITE_ADDRESS пустой — HTTP на 80 порту (заход по IP).
-# SITE_ADDRESS=example.com — Caddy сам выпускает сертификат.
-{$SITE_ADDRESS::80} {
+# Внутренний вход проекта. Слушает только :80 в сети Docker.
+# TLS и имя хоста — на крае (demo_infrastructure), сюда приходит уже HTTP.
+:80 {
 	encode gzip
 
 	handle /api/* {
@@ -13,6 +13,7 @@
 		reverse_proxy minio:9000
 	}
 
+	# Статика фронта. Контейнер web запускает compose репозитория my-app.
 	handle {
 		reverse_proxy web:80
 	}

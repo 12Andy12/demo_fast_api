@@ -14,7 +14,8 @@ prometheus.remote_write "monitoring" {
   }
 
   external_labels = {
-    host = sys.env("MONITORING_HOST"),
+    host    = sys.env("MONITORING_HOST"),
+    project = sys.env("MONITORING_PROJECT"),
   }
 }
 
@@ -63,6 +64,7 @@ loki.write "monitoring" {
   }
 
   external_labels = {
-    host = sys.env("MONITORING_HOST"),
+    host    = sys.env("MONITORING_HOST"),
+    project = sys.env("MONITORING_PROJECT"),
   }
 }
