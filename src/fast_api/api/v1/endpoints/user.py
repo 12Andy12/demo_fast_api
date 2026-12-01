@@ -71,6 +71,17 @@ async def update_me(
     return user_service.to_response(updated)
 
 
+@router.post("/verify", response_model=UserResponse)
+@limiter.limit("10/hour")
+async def verify_email(
+    request: Request,
+    session: CurrentSession,
+    user: CurrentUser,
+) -> UserResponse:
+    verified = await user_service.verify_user(session, user)
+    return user_service.to_response(verified)
+
+
 @router.post("/avatar", response_model=AvatarResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("30/hour")
 async def upload_avatar(

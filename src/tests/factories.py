@@ -47,12 +47,14 @@ def make_user(
     login: str = "tester",
     password: str = PASSWORD,
     email: str | None = None,
+    verification: bool = False,
 ) -> User:
     async def run(session: AsyncSession) -> User:
         user = await repository_users.create_user(session, login, password, email)
+        user.verification = verification
         await session.commit()
         # Читаем поля здесь: после закрытия сессии ленивая подгрузка уже невозможна.
-        _ = (user.id, user.login, user.hashed_password, user.avatar_key, user.email)
+        _ = (user.id, user.login, user.hashed_password, user.avatar_key, user.email, user.verification)
         return _loaded(session, user)
 
     return db(client, run)

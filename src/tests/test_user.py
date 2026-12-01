@@ -22,6 +22,7 @@ def test_create_user(client: TestClient) -> None:
     body = response.json()
     assert body["login"] == "alice"
     assert body["email"] is None
+    assert body["verification"] is False
     assert body["avatar_url"] is None
 
     stored = scalar(client, select(User).where(User.login == "alice"))
@@ -103,6 +104,7 @@ def test_get_me(client: TestClient) -> None:
     assert body["login"] == "alice"
     assert uuid.UUID(body["id"]) == user.id
     assert body["email"] is None
+    assert body["verification"] is False
     assert body["avatar_url"] is None
 
 
@@ -285,6 +287,26 @@ def test_update_email_rejects_invalid_address(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert "Некорректный адрес почты" in response.text
+
+
+def test_verify_sets_the_flag(client: TestClient) -> None:
+    # Заглушка не шлёт письмо: запрос текущего пользователя просто включает флаг.
+    user = make_user(client, "alice", email="alice@example.com")
+
+    response = client.post("/api/v1/user/verify", headers=auth_headers(user))
+
+    assert response.status_code == 200
+    assert response.json()["verification"] is True
+    assert response.json()["email"] == "alice@example.com"
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.verification is True
+
+
+def test_verify_requires_auth(client: TestClient) -> None:
+    response = client.post("/api/v1/user/verify")
+
+    assert response.status_code == 401
 
 
 def test_update_email_requires_auth(client: TestClient) -> None:

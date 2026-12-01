@@ -10,6 +10,7 @@ class UserResponse(UserRequest):
 
     id: uuid.UUID
     email: str | None = None
+    verification: bool = False
     avatar_url: str | None = None
 
 

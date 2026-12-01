@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from fast_api.api.dependencies.authorization import get_current_user
+from fast_api.api.dependencies.authorization import require_verified_user
 from fast_api.api.dependencies.crypto import CurrentCoinMarketCapClient
 from fast_api.api.dependencies.redis_client import RedisDep
 from fast_api.schemas.cryptocyrency_response import CryptocurrencyResponse
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/coin_market_cap", tags=["coin_market_cap"])
     "/cryptocurrency",
     response_model=list[CryptocurrencyResponse],
     response_model_exclude_none=True,
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_verified_user)],
 )
 async def get_cryptocurrencies(
     coin_market_cap_client: CurrentCoinMarketCapClient,
@@ -26,7 +26,7 @@ async def get_cryptocurrencies(
     "/cryptocurrency/{currency_id}",
     response_model=CryptocurrencyResponse,
     response_model_exclude_none=True,
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(require_verified_user)],
 )
 async def get_cryptocurrency(
     coin_market_cap_client: CurrentCoinMarketCapClient,

@@ -157,4 +157,13 @@ async def get_current_user(request: Request, session: CurrentSession, redis: Red
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+async def require_verified_user(user: CurrentUser) -> User:
+    if not user.verification:
+        raise HTTPException(status_code=403, detail="Почта не подтверждена")
+    return user
+
+
+VerifiedUser = Annotated[User, Depends(require_verified_user)]
 LoginFormData = Annotated[OAuth2PasswordRequestForm, Depends()]

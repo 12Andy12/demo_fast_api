@@ -18,6 +18,7 @@ def to_response(user: User) -> UserResponse:
         id=user.id,
         login=user.login,
         email=user.email,
+        verification=user.verification,
         avatar_url=public_avatar_url(user.avatar_key),
     )
 
@@ -42,6 +43,13 @@ async def register(session: AsyncSession, _login: str, password: str, email: str
 
 async def update_email(session: AsyncSession, user: User, email: str | None) -> User:
     await repository_users.set_email(session, user, email)
+    await session.commit()
+    return user
+
+
+async def verify_user(session: AsyncSession, user: User) -> User:
+    # Заглушка: письма нет, флаг просто включается.
+    await repository_users.set_verification(session, user, True)
     await session.commit()
     return user
 

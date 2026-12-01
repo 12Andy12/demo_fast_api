@@ -27,6 +27,11 @@ async def set_email(session: AsyncSession, user: User, email: str | None) -> Non
     await session.flush()
 
 
+async def set_verification(session: AsyncSession, user: User, verification: bool) -> None:
+    user.verification = verification
+    await session.flush()
+
+
 async def set_avatar_key(session: AsyncSession, user: User, avatar_key: str | None) -> None:
     user.avatar_key = avatar_key
     await session.flush()
