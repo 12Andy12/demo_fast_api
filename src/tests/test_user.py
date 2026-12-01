@@ -21,6 +21,7 @@ def test_create_user(client: TestClient) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["login"] == "alice"
+    assert body["email"] is None
     assert body["avatar_url"] is None
 
     stored = scalar(client, select(User).where(User.login == "alice"))
@@ -67,6 +68,7 @@ def test_register_returns_token_and_cookie(client: TestClient) -> None:
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["user"]["login"] == "alice"
+    assert body["user"]["email"] is None
     assert body["access_token"]
     set_cookie = response.headers["set-cookie"].lower()
     assert "httponly" in set_cookie
@@ -100,6 +102,7 @@ def test_get_me(client: TestClient) -> None:
     # Токен alice не должен вернуть bob.
     assert body["login"] == "alice"
     assert uuid.UUID(body["id"]) == user.id
+    assert body["email"] is None
     assert body["avatar_url"] is None
 
 
@@ -165,6 +168,129 @@ def test_logout_revokes_only_the_current_token(client: TestClient) -> None:
     still_valid = client.get("/api/v1/user/me", headers=cookie_header(second))
     assert still_valid.status_code == 200
     assert still_valid.json()["login"] == "alice"
+
+
+def test_create_user_stores_normalized_email(client: TestClient) -> None:
+    # Пробелы и регистр не должны плодить разные адреса. В ответе и в базе — один и тот же вид.
+    response = client.post("/api/v1/user/create", data={**credentials("alice"), "email": " Alice@Example.com "})
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "alice@example.com"
+    stored = scalar(client, select(User).where(User.login == "alice"))
+    assert isinstance(stored, User)
+    assert stored.email == "alice@example.com"
+
+
+def test_create_user_treats_blank_email_as_missing(client: TestClient) -> None:
+    response = client.post("/api/v1/user/create", data={**credentials("alice"), "email": "   "})
+
+    assert response.status_code == 200
+    assert response.json()["email"] is None
+    stored = scalar(client, select(User).where(User.login == "alice"))
+    assert isinstance(stored, User)
+    assert stored.email is None
+
+
+def test_create_user_rejects_invalid_email(client: TestClient) -> None:
+    response = client.post("/api/v1/user/create", data={**credentials("alice"), "email": "not-an-email"})
+
+    assert response.status_code == 422
+    assert "Некорректный адрес почты" in response.text
+    assert count_rows(client, User) == 0
+
+
+def test_create_user_allows_shared_email(client: TestClient) -> None:
+    # Один адрес может быть у нескольких аккаунтов. Регистр при этом всё равно схлопывается.
+    make_user(client, "alice", email="alice@example.com")
+
+    response = client.post("/api/v1/user/create", data={**credentials("bob"), "email": "Alice@Example.com"})
+
+    assert response.status_code == 200
+    assert response.json()["login"] == "bob"
+    assert response.json()["email"] == "alice@example.com"
+    assert count_rows(client, User, User.email == "alice@example.com") == 2
+
+
+def test_register_stores_email(client: TestClient) -> None:
+    response = client.post("/api/v1/user/register", data={**credentials("alice"), "email": "alice@example.com"})
+
+    assert response.status_code == 201
+    assert response.json()["user"]["email"] == "alice@example.com"
+
+
+def test_update_email(client: TestClient) -> None:
+    user = make_user(client, "alice", email="old@example.com")
+
+    response = client.patch(
+        "/api/v1/user/me",
+        headers=auth_headers(user),
+        json={"email": " New@Example.com "},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["login"] == "alice"
+    assert body["email"] == "new@example.com"
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.email == "new@example.com"
+
+
+def test_update_email_clears_blank_value(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+
+    response = client.patch("/api/v1/user/me", headers=auth_headers(user), json={"email": "  "})
+
+    assert response.status_code == 200
+    assert response.json()["email"] is None
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.email is None
+
+
+def test_update_email_allows_keeping_own_address(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+
+    response = client.patch(
+        "/api/v1/user/me",
+        headers=auth_headers(user),
+        json={"email": "alice@example.com"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "alice@example.com"
+
+
+def test_update_email_allows_address_used_by_someone_else(client: TestClient) -> None:
+    make_user(client, "alice", email="alice@example.com")
+    bob = make_user(client, "bob", email="bob@example.com")
+
+    response = client.patch(
+        "/api/v1/user/me",
+        headers=auth_headers(bob),
+        json={"email": "Alice@Example.com"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "alice@example.com"
+    stored = scalar(client, select(User).where(User.id == bob.id))
+    assert isinstance(stored, User)
+    assert stored.email == "alice@example.com"
+
+
+def test_update_email_rejects_invalid_address(client: TestClient) -> None:
+    user = make_user(client, "alice")
+
+    response = client.patch("/api/v1/user/me", headers=auth_headers(user), json={"email": "nope"})
+
+    assert response.status_code == 422
+    assert "Некорректный адрес почты" in response.text
+
+
+def test_update_email_requires_auth(client: TestClient) -> None:
+    response = client.patch("/api/v1/user/me", json={"email": "alice@example.com"})
+
+    assert response.status_code == 401
 
 
 def test_logout_all_revokes_tokens_issued_before_it(client: TestClient) -> None:

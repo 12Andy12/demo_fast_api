@@ -1,5 +1,6 @@
 from fastapi import HTTPException, Request
 from redis.asyncio import Redis
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_api.api.dependencies.authorization import create_access_token, revoke_all_user_tokens, revoke_token
@@ -13,21 +14,36 @@ FAKE_HASH = password_hash.hash("dummy_password_for_timing_protection")
 
 
 def to_response(user: User) -> UserResponse:
-    return UserResponse(id=user.id, login=user.login, avatar_url=public_avatar_url(user.avatar_key))
+    return UserResponse(
+        id=user.id,
+        login=user.login,
+        email=user.email,
+        avatar_url=public_avatar_url(user.avatar_key),
+    )
 
 
-async def create_user(session: AsyncSession, _login, password) -> User:
+async def create_user(session: AsyncSession, _login: str, password: str, email: str | None = None) -> User:
     if await repository_users.get_user_by_username(session, _login):
         raise HTTPException(status_code=400, detail="User already exist")
 
-    _new_user: User = await repository_users.create_user(session, _login, password)
-    await session.commit()
+    _new_user: User = await repository_users.create_user(session, _login, password, email)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail="User already exist") from None
     return _new_user
 
 
-async def register(session: AsyncSession, _login: str, password: str) -> tuple[User, str]:
-    user = await create_user(session, _login, password)
+async def register(session: AsyncSession, _login: str, password: str, email: str | None = None) -> tuple[User, str]:
+    user = await create_user(session, _login, password, email)
     return user, create_access_token(subject=user.id)
+
+
+async def update_email(session: AsyncSession, user: User, email: str | None) -> User:
+    await repository_users.set_email(session, user, email)
+    await session.commit()
+    return user
 
 
 async def login(session: AsyncSession, _login, password) -> str:

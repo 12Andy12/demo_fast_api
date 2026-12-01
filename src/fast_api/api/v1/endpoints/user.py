@@ -1,18 +1,20 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
 
 from fast_api.api.dependencies.authorization import CurrentUser, LoginFormData, get_current_user
 from fast_api.api.dependencies.limiter import limiter
 from fast_api.api.dependencies.redis_client import RedisDep
 from fast_api.api.dependencies.s3 import CurrentS3Storage
 from fast_api.repository.database import CurrentSession
+from fast_api.schemas.user_request import EmailUpdate, UserCreateForm
 from fast_api.schemas.user_response import AvatarResponse, RegisterResponse, UserResponse
 from fast_api.service import avatars as avatars_service
 from fast_api.service import user as user_service
 from fast_api.utils.config import settings
 
 router = APIRouter(prefix="/user", tags=["user"])
+UserCreateFormData = Annotated[UserCreateForm, Form()]
 
 
 def _set_access_cookie(response: Response, access_token: str) -> None:
@@ -31,9 +33,9 @@ def _set_access_cookie(response: Response, access_token: str) -> None:
 async def create_user(
     request: Request,
     session: CurrentSession,
-    form_data: LoginFormData,
+    form_data: UserCreateFormData,
 ) -> UserResponse:
-    created = await user_service.create_user(session, form_data.username, form_data.password)
+    created = await user_service.create_user(session, form_data.username, form_data.password, form_data.email)
     return user_service.to_response(created)
 
 
@@ -43,9 +45,11 @@ async def register(
     request: Request,
     response: Response,
     session: CurrentSession,
-    form_data: LoginFormData,
+    form_data: UserCreateFormData,
 ) -> RegisterResponse:
-    user, access_token = await user_service.register(session, form_data.username, form_data.password)
+    user, access_token = await user_service.register(
+        session, form_data.username, form_data.password, form_data.email
+    )
     _set_access_cookie(response, access_token)
     return RegisterResponse(access_token=access_token, user=user_service.to_response(user))
 
@@ -55,6 +59,16 @@ async def get_me(
     user: CurrentUser,
 ) -> UserResponse:
     return user_service.to_response(user)
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_me(
+    session: CurrentSession,
+    user: CurrentUser,
+    body: EmailUpdate,
+) -> UserResponse:
+    updated = await user_service.update_email(session, user, body.email)
+    return user_service.to_response(updated)
 
 
 @router.post("/avatar", response_model=AvatarResponse, status_code=status.HTTP_201_CREATED)

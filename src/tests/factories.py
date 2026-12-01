@@ -42,12 +42,17 @@ def _loaded[T](session: AsyncSession, obj: T) -> T:
     return obj
 
 
-def make_user(client: TestClient, login: str = "tester", password: str = PASSWORD) -> User:
+def make_user(
+    client: TestClient,
+    login: str = "tester",
+    password: str = PASSWORD,
+    email: str | None = None,
+) -> User:
     async def run(session: AsyncSession) -> User:
-        user = await repository_users.create_user(session, login, password)
+        user = await repository_users.create_user(session, login, password, email)
         await session.commit()
         # Читаем поля здесь: после закрытия сессии ленивая подгрузка уже невозможна.
-        _ = (user.id, user.login, user.hashed_password, user.avatar_key)
+        _ = (user.id, user.login, user.hashed_password, user.avatar_key, user.email)
         return _loaded(session, user)
 
     return db(client, run)

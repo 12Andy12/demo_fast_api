@@ -17,7 +17,7 @@ from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
 from fast_api.clients.http_client import HttpClient
 from fast_api.clients.s3_storage import S3ObjectNotFound, S3Storage, S3StorageError
 from fast_api.repository.models.operation import UtcDateTime
-from fast_api.schemas.user_request import UserCreate
+from fast_api.schemas.user_request import EmailUpdate, UserCreate, UserCreateForm
 from fast_api.service.avatars import public_avatar_url
 from fast_api.utils.config import Settings
 from fast_api.utils.log_manager import _log_filename, _log_group
@@ -65,6 +65,23 @@ def test_database_url_is_asyncpg() -> None:
     assert host["username"] == "app"
     assert host["host"] == "db.local"
     assert host["port"] == 5432
+
+
+def test_email_address_is_normalized_in_request_models() -> None:
+    # Пустая строка очищает почту. Регистр и пробелы не создают другой адрес.
+    created = UserCreateForm(username="alice", password="secret", email=" Alice@Example.com ")
+    cleared = EmailUpdate(email="  ")
+    missing = UserCreateForm(username="alice", password="secret")
+
+    assert created.email == "alice@example.com"
+    assert cleared.email is None
+    assert missing.email is None
+    assert EmailUpdate(email=None).email is None
+
+    with pytest.raises(ValidationError, match="Некорректный адрес почты"):
+        UserCreateForm(username="alice", password="secret", email="not-an-email")
+    with pytest.raises(ValidationError, match="Некорректный адрес почты"):
+        EmailUpdate(email="a@b")
 
 
 def test_user_create_checks_password_strength() -> None:

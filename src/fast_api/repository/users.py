@@ -15,11 +15,16 @@ async def get_user_by_userid(session: AsyncSession, user_id: UUID) -> User | Non
     return await session.scalar(select(User).where(User.id == user_id))
 
 
-async def create_user(session: AsyncSession, login: str, password) -> User:
-    _new_user = User(login=login, hashed_password=password_hash.hash(password))
+async def create_user(session: AsyncSession, login: str, password: str, email: str | None = None) -> User:
+    _new_user = User(login=login, hashed_password=password_hash.hash(password), email=email)
     session.add(_new_user)
     await session.flush()
     return _new_user
+
+
+async def set_email(session: AsyncSession, user: User, email: str | None) -> None:
+    user.email = email
+    await session.flush()
 
 
 async def set_avatar_key(session: AsyncSession, user: User, avatar_key: str | None) -> None:

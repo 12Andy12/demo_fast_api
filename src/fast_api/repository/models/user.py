@@ -17,6 +17,7 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     login: Mapped[str] = mapped_column(unique=True)
     hashed_password: Mapped[str] = mapped_column(String(128))
+    email: Mapped[str | None] = mapped_column(String(254), default=None)
     avatar_key: Mapped[str | None] = mapped_column(String(512), default=None)
 
     wallets: Mapped[list[Wallet]] = relationship(
