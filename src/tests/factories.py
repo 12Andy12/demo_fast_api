@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fast_api.api.dependencies.authorization import create_access_token
 from fast_api.repository import users as repository_users
 from fast_api.repository.models import User, Wallet
-from tests.fakes import FakeCoinMarketCap, FakeS3, MemoryRedis
+from tests.fakes import FakeCoinMarketCap, FakeMail, FakeS3, MemoryRedis
 
 # Подходит под правила схемы UserCreate: заглавная, строчная, цифра, длина от 8.
 PASSWORD = "Secret123"
@@ -145,3 +145,7 @@ def market(client: TestClient) -> FakeCoinMarketCap:
 
 def app_redis(client: TestClient) -> MemoryRedis:
     return cast(MemoryRedis, client.app.state.redis)
+
+
+def mail(client: TestClient) -> FakeMail:
+    return cast(FakeMail, client.app.state.mail)

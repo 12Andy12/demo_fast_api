@@ -5,13 +5,24 @@
 """
 
 import uuid
+from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from fast_api.api.dependencies.security import password_hash
 from fast_api.repository.models import User
-from tests.factories import PASSWORD, app_redis, auth_headers, cookie_header, count_rows, credentials, make_user, scalar
+from tests.factories import (
+    PASSWORD,
+    app_redis,
+    auth_headers,
+    cookie_header,
+    count_rows,
+    credentials,
+    mail,
+    make_user,
+    scalar,
+)
 
 
 def test_create_user(client: TestClient) -> None:
@@ -239,15 +250,17 @@ def test_update_email(client: TestClient) -> None:
 
 
 def test_update_email_clears_blank_value(client: TestClient) -> None:
-    user = make_user(client, "alice", email="alice@example.com")
+    user = make_user(client, "alice", email="alice@example.com", verification=True)
 
     response = client.patch("/api/v1/user/me", headers=auth_headers(user), json={"email": "  "})
 
     assert response.status_code == 200
     assert response.json()["email"] is None
+    assert response.json()["verification"] is False
     stored = scalar(client, select(User).where(User.id == user.id))
     assert isinstance(stored, User)
     assert stored.email is None
+    assert stored.verification is False
 
 
 def test_update_email_allows_keeping_own_address(client: TestClient) -> None:
@@ -289,18 +302,201 @@ def test_update_email_rejects_invalid_address(client: TestClient) -> None:
     assert "Некорректный адрес почты" in response.text
 
 
-def test_verify_sets_the_flag(client: TestClient) -> None:
-    # Заглушка не шлёт письмо: запрос текущего пользователя просто включает флаг.
+def _confirm_token(confirm_url: str) -> str:
+    return parse_qs(urlparse(confirm_url).query)["token"][0]
+
+
+def test_verify_queues_a_letter_and_leaves_the_flag(client: TestClient) -> None:
     user = make_user(client, "alice", email="alice@example.com")
 
     response = client.post("/api/v1/user/verify", headers=auth_headers(user))
 
     assert response.status_code == 200
-    assert response.json()["verification"] is True
-    assert response.json()["email"] == "alice@example.com"
+    assert response.json()["verification"] is False
+    sent = mail(client).messages
+    assert len(sent) == 1
+    assert sent[0].to == "alice@example.com"
+    assert sent[0].template == "verify_email"
+    assert sent[0].context["login"] == "alice"
+    assert sent[0].context["confirm_url"].startswith("http://localhost/email/confirm?token=")
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.verification is False
+
+
+def test_confirm_link_sets_the_flag(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+    queued = client.post("/api/v1/user/verify", headers=auth_headers(user))
+    assert queued.status_code == 200
+    token = _confirm_token(mail(client).messages[0].context["confirm_url"])
+
+    response = client.get(f"/api/v1/user/verify/confirm?token={token}")
+
+    assert response.status_code == 200
+    assert response.json()["detail"] == "Почта подтверждена"
     stored = scalar(client, select(User).where(User.id == user.id))
     assert isinstance(stored, User)
     assert stored.verification is True
+    assert client.get(f"/api/v1/user/verify/confirm?token={token}").status_code == 400
+
+
+def test_verify_link_uses_the_site_that_asked_for_the_letter(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+
+    response = client.post(
+        "/api/v1/user/verify",
+        headers={
+            **auth_headers(user),
+            "x-forwarded-proto": "https",
+            "x-forwarded-host": "project.devlinks.ru",
+        },
+    )
+
+    assert response.status_code == 200
+    assert mail(client).messages[0].context["confirm_url"].startswith(
+        "https://project.devlinks.ru/email/confirm?token="
+    )
+
+
+def test_verify_link_ignores_the_api_port(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+
+    response = client.post(
+        "/api/v1/user/verify",
+        headers={
+            **auth_headers(user),
+            "x-forwarded-proto": "http",
+            "x-forwarded-host": "127.0.0.1:8000",
+        },
+    )
+
+    assert response.status_code == 200
+    assert mail(client).messages[0].context["confirm_url"].startswith("http://localhost/email/confirm?token=")
+
+
+def test_verify_waits_a_minute_before_another_letter(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+    headers = auth_headers(user)
+
+    first = client.post("/api/v1/user/verify", headers=headers)
+    second = client.post("/api/v1/user/verify", headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.json()["detail"] == "Письмо уже отправлено. Повторите через минуту"
+    assert len(mail(client).messages) == 1
+    assert app_redis(client).ttl[f"email_verify_cooldown:{user.id}"] == 60
+
+
+def test_new_email_can_be_confirmed_right_away(client: TestClient) -> None:
+    user = make_user(client, "alice", email="old@example.com")
+    headers = auth_headers(user)
+    assert client.post("/api/v1/user/verify", headers=headers).status_code == 200
+
+    changed = client.patch("/api/v1/user/me", headers=headers, json={"email": "new@example.com"})
+    again = client.post("/api/v1/user/verify", headers=headers)
+
+    assert changed.status_code == 200
+    assert changed.json()["verification"] is False
+    assert again.status_code == 200
+    assert [letter.to for letter in mail(client).messages] == ["old@example.com", "new@example.com"]
+
+
+def test_changing_email_clears_verification(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com", verification=True)
+
+    response = client.patch(
+        "/api/v1/user/me",
+        headers=auth_headers(user),
+        json={"email": "other@example.com"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "other@example.com"
+    assert response.json()["verification"] is False
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.verification is False
+    assert stored.email == "other@example.com"
+
+
+def test_keeping_the_same_email_leaves_verification(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com", verification=True)
+
+    response = client.patch(
+        "/api/v1/user/me",
+        headers=auth_headers(user),
+        json={"email": "Alice@Example.com"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["verification"] is True
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.verification is True
+
+
+def test_verify_requires_an_email(client: TestClient) -> None:
+    user = make_user(client, "alice")
+
+    response = client.post("/api/v1/user/verify", headers=auth_headers(user))
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Укажите почту"
+    assert mail(client).messages == []
+
+
+def test_verify_of_confirmed_user_does_not_send(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com", verification=True)
+
+    response = client.post("/api/v1/user/verify", headers=auth_headers(user))
+
+    assert response.status_code == 200
+    assert response.json()["verification"] is True
+    assert mail(client).messages == []
+
+
+def test_fresh_letter_replaces_the_previous_link(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+    client.post("/api/v1/user/verify", headers=auth_headers(user))
+    first = _confirm_token(mail(client).messages[0].context["confirm_url"])
+    # Минута между письмами здесь не проверяется: ключ паузы снимаем вручную.
+    app_redis(client).store.pop(f"email_verify_cooldown:{user.id}", None)
+    client.post("/api/v1/user/verify", headers=auth_headers(user))
+    second = _confirm_token(mail(client).messages[1].context["confirm_url"])
+
+    assert client.get(f"/api/v1/user/verify/confirm?token={first}").status_code == 400
+    assert client.get(f"/api/v1/user/verify/confirm?token={second}").status_code == 200
+
+
+def test_confirm_rejects_a_link_after_the_email_changes(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+    client.post("/api/v1/user/verify", headers=auth_headers(user))
+    token = _confirm_token(mail(client).messages[0].context["confirm_url"])
+    changed = client.patch(
+        "/api/v1/user/me",
+        headers=auth_headers(user),
+        json={"email": "other@example.com"},
+    )
+    assert changed.status_code == 200
+
+    response = client.get(f"/api/v1/user/verify/confirm?token={token}")
+
+    assert response.status_code == 400
+    stored = scalar(client, select(User).where(User.id == user.id))
+    assert isinstance(stored, User)
+    assert stored.verification is False
+
+
+def test_verify_reports_when_the_broker_is_down(client: TestClient) -> None:
+    user = make_user(client, "alice", email="alice@example.com")
+    mail(client).fail = True
+
+    response = client.post("/api/v1/user/verify", headers=auth_headers(user))
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Не удалось отправить письмо"
+    assert not any(key.startswith("email_verify:") for key in app_redis(client).store)
 
 
 def test_verify_requires_auth(client: TestClient) -> None:

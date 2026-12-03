@@ -12,7 +12,7 @@
 #
 # Порты 80 и 443 занимает край. Этот файл наружу их не публикует.
 # gateway принимает уже расшифрованный трафик и раскладывает /api, /files и сайт.
-# Сайт — контейнер web из compose фронта. Postgres и Redis живут здесь.
+# Сайт — контейнер web из compose фронта. Postgres, Redis и RabbitMQ живут здесь.
 
 services:
   db:
@@ -31,6 +31,23 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: project_rabbit
+    restart: unless-stopped
+    environment:
+      # guest по умолчанию пускает только с localhost. Контейнеры приложения и писем — другие хосты.
+      RABBITMQ_SERVER_ADDITIONAL_ERLANG_ARGS: -rabbit loopback_users []
+    networks:
+      - default
+      - broker
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
 
   redis:
     image: redis:8-alpine
@@ -103,12 +120,15 @@ services:
     environment:
       POSTGRES_HOST: db
       REDIS_HOST: redis
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       S3_ENDPOINT_URL: http://minio:9000
     restart: unless-stopped
     depends_on:
       migrations:
         condition: service_completed_successfully
       redis:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
@@ -169,6 +189,9 @@ networks:
   # Только gateway и контейнер web фронта. База сюда не входит.
   fast-api:
     name: fast-api
+  # Воркер писем из demo_mail подключается сюда и видит сервис rabbitmq.
+  broker:
+    name: broker
 
 volumes:
   postgres_data:

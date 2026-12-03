@@ -4,7 +4,11 @@
 	encode gzip
 
 	handle /api/* {
-		reverse_proxy app:8000
+		# Край уже записал схему и хост браузера. Иначе ссылка в письме станет http://app:8000.
+		reverse_proxy app:8000 {
+			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+			header_up X-Forwarded-Host {http.request.header.X-Forwarded-Host}
+		}
 	}
 
 	# Браузер просит /files/<бакет>/<ключ>, MinIO ждёт /<бакет>/<ключ>.

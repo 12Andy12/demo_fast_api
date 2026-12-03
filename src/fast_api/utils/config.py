@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY: SecretStr
     S3_SECRET_KEY: SecretStr
     S3_BUCKET_NAME: str
+    # С хоста: amqp://guest:guest@localhost:5672/ , в сети compose: amqp://guest:guest@rabbitmq:5672/
+    RABBITMQ_URL: str = "amqp://guest:guest@localhost:5672/"
+    # Запасной адрес ссылки в письме, если запрос пришёл без заголовков прокси.
+    # Локально край — http://localhost. На сервере — https://project.devlinks.ru.
+    # Из браузера берётся реальный хост: localhost, IP в Wi-Fi, Vite или имя сайта.
+    PUBLIC_SITE_URL: str = "http://localhost"
 
     @computed_field
     @property

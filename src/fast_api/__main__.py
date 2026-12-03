@@ -15,6 +15,7 @@ from fast_api.api.exception_handlers import register_exception_handlers
 from fast_api.api.infrastructure.chat_hub import ChatHub
 from fast_api.api.v1.api import api_router
 from fast_api.clients.coin_market_cap_client import CoinMarketCapClient
+from fast_api.clients.mail_publisher import FastStreamMailPublisher
 from fast_api.clients.s3_storage import S3Storage
 
 # from fast_api.repository.database import init_db
@@ -53,6 +54,10 @@ async def lifespan(_app: FastAPI):
     s3_storage = S3Storage.from_settings()
     await s3_storage.connect()
     _app.state.s3_storage = s3_storage
+
+    mail = FastStreamMailPublisher(settings().RABBITMQ_URL)
+    await mail.connect()
+    _app.state.mail = mail
     # Клиент Redis создаётся заново на каждый lifespan, бэкенд кеша должен смотреть на него.
     FastAPICache.reset()
     FastAPICache.init(RedisBackend(redis_client), prefix="api-cache")
@@ -65,6 +70,7 @@ async def lifespan(_app: FastAPI):
     await chat_hub.stop()
     await coin_market_cap_client.close()
     await s3_storage.close()
+    await mail.close()
     await redis_client.aclose()
     await pool.aclose()
 

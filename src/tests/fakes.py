@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 
+from fast_api.clients.mail_publisher import MailPublishError, OutgoingMail
 from fast_api.clients.s3_storage import S3ObjectNotFound, S3StorageError
 
 
@@ -37,6 +38,14 @@ class MemoryRedis:
 
     async def exists(self, key: str) -> int:
         return 1 if key in self.store else 0
+
+    async def delete(self, *keys: str) -> int:
+        removed = 0
+        for key in keys:
+            if self.store.pop(key, None) is not None:
+                self.ttl.pop(key, None)
+                removed += 1
+        return removed
 
     async def ping(self) -> bool:
         return True
@@ -125,6 +134,25 @@ class FakeS3:
         if self.fail_delete:
             raise S3StorageError("delete failed")
         self.objects.pop(key, None)
+
+    async def connect(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+
+class FakeMail:
+    """Список писем вместо RabbitMQ."""
+
+    def __init__(self) -> None:
+        self.messages: list[OutgoingMail] = []
+        self.fail = False
+
+    async def publish(self, message: OutgoingMail) -> None:
+        if self.fail:
+            raise MailPublishError("broker down")
+        self.messages.append(message)
 
     async def connect(self) -> None:
         return None

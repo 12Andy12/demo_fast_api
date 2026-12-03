@@ -1,11 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 
 from fast_api.api.dependencies.authorization import CurrentUser, LoginFormData, get_current_user
 from fast_api.api.dependencies.limiter import limiter
 from fast_api.api.dependencies.redis_client import RedisDep
 from fast_api.api.dependencies.s3 import CurrentS3Storage
+from fast_api.clients.mail_publisher import MailDep
 from fast_api.repository.database import CurrentSession
 from fast_api.schemas.user_request import EmailUpdate, UserCreateForm
 from fast_api.schemas.user_response import AvatarResponse, RegisterResponse, UserResponse
@@ -64,22 +65,35 @@ async def get_me(
 @router.patch("/me", response_model=UserResponse)
 async def update_me(
     session: CurrentSession,
+    redis: RedisDep,
     user: CurrentUser,
     body: EmailUpdate,
 ) -> UserResponse:
-    updated = await user_service.update_email(session, user, body.email)
+    updated = await user_service.update_email(session, redis, user, body.email)
     return user_service.to_response(updated)
 
 
 @router.post("/verify", response_model=UserResponse)
-@limiter.limit("10/hour")
 async def verify_email(
     request: Request,
-    session: CurrentSession,
+    redis: RedisDep,
+    mail: MailDep,
     user: CurrentUser,
 ) -> UserResponse:
-    verified = await user_service.verify_user(session, user)
-    return user_service.to_response(verified)
+    updated = await user_service.request_email_verification(redis, mail, user, request)
+    return user_service.to_response(updated)
+
+
+@router.get("/verify/confirm")
+@limiter.limit("30/hour")
+async def confirm_email(
+    request: Request,
+    session: CurrentSession,
+    redis: RedisDep,
+    token: Annotated[str, Query(min_length=1, max_length=256)],
+) -> dict[str, str]:
+    await user_service.confirm_email(session, redis, token)
+    return {"detail": "Почта подтверждена"}
 
 
 @router.post("/avatar", response_model=AvatarResponse, status_code=status.HTTP_201_CREATED)
