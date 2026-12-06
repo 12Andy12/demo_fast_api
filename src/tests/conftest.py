@@ -84,6 +84,7 @@ async def test_lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     _app.state.s3_storage = FakeS3()
     _app.state.mail = FakeMail()
     _app.state.coin_market_cap_client = FakeCoinMarketCap()
+    _app.state.orchestra = None
     # Обработчик 429 читает app.state.limiter. Без этой строки он упадёт, когда лимит включат.
     _app.state.limiter = limiter
     limiter.enabled = False

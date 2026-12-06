@@ -1,0 +1,81 @@
+from collections.abc import AsyncIterator
+
+import httpx
+
+
+class OrchestraError(Exception):
+    """Оркестратор ответил ошибкой или до него не достучаться."""
+
+    def __init__(self, status: int, detail: str) -> None:
+        self.status = status
+        self.detail = detail
+        super().__init__(detail)
+
+
+class OrchestraClient:
+    """Ходит в demo_orchestra. Браузер этот адрес не видит."""
+
+    def __init__(self, base_url: str, service_token: str) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._token = service_token
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=5.0))
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._base_url and self._token)
+
+    def _headers(self, user_id: str) -> dict[str, str]:
+        return {
+            "X-Service-Token": self._token,
+            "X-User-Id": user_id,
+        }
+
+    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[bytes]:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            async with self._http.stream(
+                "POST",
+                f"{self._base_url}/v1/turns",
+                json={"thread_id": thread_id, "text": text},
+                headers=self._headers(user_id),
+            ) as response:
+                if response.status_code >= 400:
+                    body = (await response.aread()).decode("utf-8", errors="replace")
+                    raise OrchestraError(response.status_code, _detail(body))
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+
+    async def get_thread(self, user_id: str, thread_id: str) -> dict[str, object]:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.get(
+                f"{self._base_url}/v1/threads/{thread_id}",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+
+        payload = response.json()
+
+        if not isinstance(payload, dict):
+            raise OrchestraError(502, "оркестратор вернул не объект")
+
+        return payload
+
+    async def close(self) -> None:
+        await self._http.aclose()
+
+
+def _detail(body: str) -> str:
+    text = body.strip()
+    if not text:
+        return "оркестратор недоступен"
+    if len(text) > 300:
+        return text[:300]
+    return text

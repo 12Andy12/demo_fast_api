@@ -122,6 +122,10 @@ services:
       REDIS_HOST: redis
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       S3_ENDPOINT_URL: http://minio:9000
+      ORCHESTRA_URL: http://orchestra:8090
+    networks:
+      - default
+      - orchestra
     restart: unless-stopped
     depends_on:
       migrations:
@@ -192,6 +196,9 @@ networks:
   # Воркер писем из demo_mail подключается сюда и видит сервис rabbitmq.
   broker:
     name: broker
+  # Оркестратор из demo_orchestra. Сеть создаётся этим compose, сервис к ней подключается сам.
+  orchestra:
+    name: orchestra
 
 volumes:
   postgres_data:

@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # Локально край — http://localhost. На сервере — https://project.devlinks.ru.
     # Из браузера берётся реальный хост: localhost, IP в Wi-Fi, Vite или имя сайта.
     PUBLIC_SITE_URL: str = "http://localhost"
+    # Оркестратор чата с моделью. С хоста: http://127.0.0.1:8090
+    # В compose API: http://orchestra:8090 (сеть orchestra).
+    # Пустой токен — ручки /assistant отвечают 503, остальной API работает.
+    ORCHESTRA_URL: str = "http://127.0.0.1:8090"
+    ORCHESTRA_SERVICE_TOKEN: SecretStr = SecretStr("")
 
     @computed_field
     @property
