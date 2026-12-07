@@ -68,6 +68,25 @@ class OrchestraClient:
 
         return payload
 
+    async def upload_document(self, user_id: str, filename: str, content: bytes, content_type: str) -> dict[str, object]:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.post(
+                f"{self._base_url}/v1/documents",
+                headers=self._headers(user_id),
+                files={"file": (filename, content, content_type or "application/pdf")},
+                timeout=180.0,
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise OrchestraError(502, "оркестратор вернул не объект")
+        return payload
+
     async def close(self) -> None:
         await self._http.aclose()
 

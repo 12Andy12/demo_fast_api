@@ -1,13 +1,13 @@
 import json
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from fast_api.api.dependencies.authorization import CurrentUser
 from fast_api.api.dependencies.orchestra import CurrentOrchestra, upstream_status
 from fast_api.clients.orchestra import OrchestraError
-from fast_api.schemas.assistant import AssistantThreadResponse, AssistantTurnRequest
+from fast_api.schemas.assistant import AssistantDocumentResponse, AssistantThreadResponse, AssistantTurnRequest
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -50,3 +50,20 @@ async def thread(thread_id: str, user: CurrentUser, orchestra: CurrentOrchestra)
     except OrchestraError as exc:
         raise HTTPException(status_code=upstream_status(exc), detail=exc.detail) from exc
     return AssistantThreadResponse.model_validate(payload)
+
+
+@router.post("/documents", response_model=AssistantDocumentResponse)
+async def upload(file: UploadFile, user: CurrentUser, orchestra: CurrentOrchestra) -> AssistantDocumentResponse:
+    if orchestra is None:
+        raise HTTPException(status_code=503, detail="оркестратор не настроен")
+    data = await file.read()
+    try:
+        payload = await orchestra.upload_document(
+            str(user.id),
+            file.filename or "document.pdf",
+            data,
+            file.content_type or "application/pdf",
+        )
+    except OrchestraError as exc:
+        raise HTTPException(status_code=upstream_status(exc), detail=exc.detail) from exc
+    return AssistantDocumentResponse.model_validate(payload)

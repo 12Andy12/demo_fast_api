@@ -14,3 +14,9 @@ class AssistantMessage(BaseModel):
 class AssistantThreadResponse(BaseModel):
     id: str
     messages: list[AssistantMessage]
+
+
+class AssistantDocumentResponse(BaseModel):
+    document_id: str
+    filename: str
+    chunks: int
