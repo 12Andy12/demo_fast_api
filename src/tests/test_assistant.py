@@ -15,6 +15,8 @@ class FakeOrchestra:
         self.fail = fail
         self.turns: list[tuple[str, str | None, str]] = []
         self.uploads: list[tuple[str, str, bytes]] = []
+        self.deleted: list[tuple[str, str]] = []
+        self.downloads: list[tuple[str, str]] = []
 
     async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[bytes]:
         self.turns.append((user_id, thread_id, text))
@@ -27,6 +29,22 @@ class FakeOrchestra:
         if self.fail is not None:
             raise self.fail
         return {"document_id": "doc-1", "filename": filename, "chunks": 2}
+
+    async def list_documents(self, user_id: str) -> dict[str, object]:
+        if self.fail is not None:
+            raise self.fail
+        return {"documents": [{"document_id": "doc-1", "filename": "notes.pdf", "chunks": 2}]}
+
+    async def delete_document(self, user_id: str, document_id: str) -> None:
+        self.deleted.append((user_id, document_id))
+        if self.fail is not None:
+            raise self.fail
+
+    async def download_document(self, user_id: str, document_id: str) -> tuple[bytes, str | None]:
+        self.downloads.append((user_id, document_id))
+        if self.fail is not None:
+            raise self.fail
+        return b"%PDF-1.4", 'attachment; filename="notes.pdf"'
 
     async def get_thread(self, user_id: str, thread_id: str) -> dict[str, object]:
         if self.fail is not None:
@@ -87,3 +105,23 @@ def test_pdf_upload_is_proxied(client: TestClient) -> None:
     assert response.json()["chunks"] == 2
     assert fake.uploads[0][0] == str(user.id)
     assert fake.uploads[0][1] == "notes.pdf"
+
+
+def test_document_list_and_delete_are_proxied(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    fake = FakeOrchestra()
+    app.state.orchestra = fake
+
+    listed = client.get("/api/v1/assistant/documents", headers=auth_headers(user))
+    deleted = client.delete("/api/v1/assistant/documents/doc-1", headers=auth_headers(user))
+
+    assert listed.status_code == 200
+    assert listed.json()["documents"][0]["filename"] == "notes.pdf"
+    assert deleted.status_code == 204
+    assert fake.deleted == [(str(user.id), "doc-1")]
+
+    loaded = client.get("/api/v1/assistant/documents/doc-1/file", headers=auth_headers(user))
+    assert loaded.status_code == 200
+    assert loaded.content.startswith(b"%PDF")
+    assert loaded.headers["content-disposition"] == 'attachment; filename="notes.pdf"'
+    assert fake.downloads == [(str(user.id), "doc-1")]

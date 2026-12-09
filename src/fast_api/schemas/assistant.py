@@ -20,3 +20,7 @@ class AssistantDocumentResponse(BaseModel):
     document_id: str
     filename: str
     chunks: int
+
+
+class AssistantDocumentListResponse(BaseModel):
+    documents: list[AssistantDocumentResponse]

@@ -87,6 +87,51 @@ class OrchestraClient:
             raise OrchestraError(502, "оркестратор вернул не объект")
         return payload
 
+    async def list_documents(self, user_id: str) -> dict[str, object]:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.get(
+                f"{self._base_url}/v1/documents",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise OrchestraError(502, "оркестратор вернул не объект")
+        return payload
+
+    async def delete_document(self, user_id: str, document_id: str) -> None:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.delete(
+                f"{self._base_url}/v1/documents/{document_id}",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+
+    async def download_document(self, user_id: str, document_id: str) -> tuple[bytes, str | None]:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.get(
+                f"{self._base_url}/v1/documents/{document_id}/file",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+        disposition = response.headers.get("content-disposition")
+        return response.content, disposition
+
     async def close(self) -> None:
         await self._http.aclose()
 
