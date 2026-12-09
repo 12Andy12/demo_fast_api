@@ -37,7 +37,7 @@ def wallets_cache_key(
     user_id = getattr(user, "id", None)
     wallet_name = data.get("wallet_name")
     raw = f"{func.__module__}:{func.__name__}:{user_id}:{wallet_name}"
-    digest = hashlib.md5(raw.encode()).hexdigest()  # noqa: S324
+    digest = hashlib.sha256(raw.encode()).hexdigest()
     return f"{namespace}:{digest}"
 
 

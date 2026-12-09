@@ -185,12 +185,8 @@ def _read_token(raw: bytes | str) -> tuple[UUID, str]:
 async def login(session: AsyncSession, _login, password) -> str:
     user: User = await repository_users.get_user_by_username(session, _login)
     if not user:
-        print("нет пользователя в бд", _login, password)
-        """
-        Защита от Timing Attacks: При проверке несуществующего пользователя 
-        вызывается функция проверки хеша на фиктивном хеше,
-        чтобы время ответа сервера не выдавало наличие email в базе.
-        """
+        # Проверка фиктивного хеша выравнивает время ответа, чтобы времени ответа
+        # нельзя было понять, есть ли такой логин в базе.
         password_hash.verify(password, FAKE_HASH)
         raise HTTPException(
             status_code=401,
@@ -199,7 +195,6 @@ async def login(session: AsyncSession, _login, password) -> str:
         )
 
     if not password_hash.verify(password, user.hashed_password):
-        print("Пароль говна поел")
         raise HTTPException(
             status_code=401,
             detail="Неверный email или пароль",
