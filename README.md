@@ -1,6 +1,6 @@
 # fast-api
 
-API приложения: регистрация, кошельки и операции, курсы, переписка между пользователями и чат с моделью. Веб-интерфейс — репозиторий `my-app`. Для клиента сервис доступен по префиксу `/api`.
+API приложения: регистрация, кошельки и операции, курсы, переписка между пользователями и чат с моделью. Веб-интерфейс — репозиторий `demo-react`. Для клиента сервис доступен по префиксу `/api`.
 
 Смежные репозитории:
 
@@ -36,7 +36,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 cd demo_infrastructure && docker compose up -d
 cd demo_monitoring && docker compose up -d
 cd fast_api_test && docker compose up -d --build
-cd my-app && docker compose up -d --build
+cd demo-react && docker compose up -d --build
 ```
 
 Локальная конфигурация публикует порты базы, Redis, RabbitMQ, хранилища и API на хосте:
