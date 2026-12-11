@@ -1,9 +1,48 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+# SSE turn events: API re-frames what orchestra emits.
+# `status` is reserved for turn lifecycle (running/done/error/cancelled); not emitted yet.
+AssistantTurnEventName = Literal["delta", "citation", "tool", "done", "error", "status"]
+AssistantTurnStatus = Literal["running", "done", "error", "cancelled"]
 
 
 class AssistantTurnRequest(BaseModel):
     thread_id: str | None = None
     text: str = Field(min_length=1, max_length=8000)
+
+
+class AssistantDeltaEvent(BaseModel):
+    event: Literal["delta"] = "delta"
+    text: str
+
+
+class AssistantCitationEvent(BaseModel):
+    event: Literal["citation"] = "citation"
+    document_id: str
+    text: str
+
+
+class AssistantToolEvent(BaseModel):
+    event: Literal["tool"] = "tool"
+    name: str
+    arguments: dict[str, object] | None = None
+
+
+class AssistantDoneEvent(BaseModel):
+    event: Literal["done"] = "done"
+    thread_id: str
+
+
+class AssistantErrorEvent(BaseModel):
+    event: Literal["error"] = "error"
+    detail: str
+
+
+class AssistantStatusEvent(BaseModel):
+    event: Literal["status"] = "status"
+    status: AssistantTurnStatus
 
 
 class AssistantMessage(BaseModel):

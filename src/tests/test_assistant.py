@@ -1,28 +1,41 @@
 """Прокси чата с моделью. Оркестратор подменяется, сеть не нужна."""
 
+import asyncio
 from collections.abc import AsyncIterator
 
 from fastapi.testclient import TestClient
 
 from fast_api.__main__ import app
 from fast_api.clients.orchestra import OrchestraError
+from fast_api.utils.sse import format_sse, iter_sse_events, parse_sse_frame
 from tests.factories import auth_headers, make_user
 
 
 class FakeOrchestra:
-    def __init__(self, frames: bytes = b'event: delta\ndata: {"text": "hi"}\n\n', fail: OrchestraError | None = None) -> None:
-        self.frames = frames
+    def __init__(
+        self,
+        events: list[dict[str, object]] | None = None,
+        fail: OrchestraError | None = None,
+        fail_after: int | None = None,
+    ) -> None:
+        self.events = events if events is not None else [{"event": "delta", "text": "hi"}]
         self.fail = fail
+        self.fail_after = fail_after
         self.turns: list[tuple[str, str | None, str]] = []
         self.uploads: list[tuple[str, str, bytes]] = []
         self.deleted: list[tuple[str, str]] = []
         self.downloads: list[tuple[str, str]] = []
 
-    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[bytes]:
+    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[dict[str, object]]:
         self.turns.append((user_id, thread_id, text))
-        if self.fail is not None:
+        if self.fail is not None and self.fail_after is None:
             raise self.fail
-        yield self.frames
+        for index, event in enumerate(self.events):
+            if self.fail is not None and self.fail_after == index:
+                raise self.fail
+            yield event
+        if self.fail is not None and self.fail_after == len(self.events):
+            raise self.fail
 
     async def upload_document(self, user_id: str, filename: str, content: bytes, content_type: str) -> dict[str, object]:
         self.uploads.append((user_id, filename, content))
@@ -76,8 +89,52 @@ def test_turn_streams_the_orchestra_body(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert "text/event-stream" in response.headers["content-type"]
-    assert 'event: delta' in response.text
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["x-accel-buffering"] == "no"
+    assert "event: delta" in response.text
     assert fake.turns == [(str(user.id), None, "привет")]
+
+
+def test_turn_streams_multiple_events(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    app.state.orchestra = FakeOrchestra(
+        events=[
+            {"event": "delta", "text": "привет"},
+            {"event": "done", "thread_id": "thread-1"},
+        ]
+    )
+
+    response = client.post(
+        "/api/v1/assistant/turns",
+        json={"thread_id": None, "text": "hi"},
+        headers=auth_headers(user),
+    )
+
+    assert response.status_code == 200
+    assert "event: delta" in response.text
+    assert 'data: {"text": "привет"}' in response.text
+    assert "event: done" in response.text
+    assert 'data: {"thread_id": "thread-1"}' in response.text
+
+
+def test_mid_stream_orchestra_error_becomes_sse_error(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    app.state.orchestra = FakeOrchestra(
+        events=[{"event": "delta", "text": "часть"}],
+        fail=OrchestraError(503, "оркестратор недоступен"),
+        fail_after=1,
+    )
+
+    response = client.post(
+        "/api/v1/assistant/turns",
+        json={"text": "hi"},
+        headers=auth_headers(user),
+    )
+
+    assert response.status_code == 200
+    assert "event: delta" in response.text
+    assert "event: error" in response.text
+    assert "оркестратор недоступен" in response.text
 
 
 def test_missing_thread_stays_404(client: TestClient) -> None:
@@ -125,3 +182,30 @@ def test_document_list_and_delete_are_proxied(client: TestClient) -> None:
     assert loaded.content.startswith(b"%PDF")
     assert loaded.headers["content-disposition"] == 'attachment; filename="notes.pdf"'
     assert fake.downloads == [(str(user.id), "doc-1")]
+
+
+def test_format_sse_matches_orchestra_shape() -> None:
+    frame = format_sse({"event": "delta", "text": "hi"}).decode()
+    assert frame == 'event: delta\ndata: {"text": "hi"}\n\n'
+
+
+def test_parse_sse_frame_roundtrip() -> None:
+    event = parse_sse_frame('event: done\ndata: {"thread_id": "t1"}')
+    assert event == {"event": "done", "thread_id": "t1"}
+
+
+def test_iter_sse_events_handles_split_chunks() -> None:
+    async def chunks() -> AsyncIterator[bytes]:
+        payload = format_sse({"event": "delta", "text": "hello"})
+        mid = len(payload) // 2
+        yield payload[:mid]
+        yield payload[mid:]
+        yield format_sse({"event": "done", "thread_id": "t1"})
+
+    async def collect() -> list[dict[str, object]]:
+        return [event async for event in iter_sse_events(chunks())]
+
+    assert asyncio.run(collect()) == [
+        {"event": "delta", "text": "hello"},
+        {"event": "done", "thread_id": "t1"},
+    ]

@@ -1,4 +1,3 @@
-import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException, Response, UploadFile
@@ -13,8 +12,14 @@ from fast_api.schemas.assistant import (
     AssistantThreadResponse,
     AssistantTurnRequest,
 )
+from fast_api.utils.sse import format_sse
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+}
 
 
 @router.post("/turns")
@@ -26,24 +31,23 @@ async def turn(body: AssistantTurnRequest, user: CurrentUser, orchestra: Current
         raise HTTPException(status_code=422, detail="пустое сообщение")
     stream = orchestra.iter_turn(str(user.id), body.thread_id, text)
     try:
-        # Попытка получить первый чанк (проверка соединения)
+        # Попытка получить первый чанк/событие (проверка соединения)
         first = await anext(stream)
     except StopAsyncIteration:
-        first = b""
+        first = None
     except OrchestraError as exc:
         raise HTTPException(status_code=upstream_status(exc), detail=exc.detail) from exc
 
     async def frames() -> AsyncIterator[bytes]:
-        if first:
-            yield first
+        if first is not None:
+            yield format_sse(first)
         try:
-            async for chunk in stream:
-                yield chunk
+            async for event in stream:
+                yield format_sse(event)
         except OrchestraError as exc:
-            payload = json.dumps({"detail": exc.detail}, ensure_ascii=False)
-            yield f"event: error\ndata: {payload}\n\n".encode()
+            yield format_sse({"event": "error", "detail": exc.detail})
 
-    return StreamingResponse(frames(), media_type="text/event-stream")
+    return StreamingResponse(frames(), media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
 @router.get("/threads/{thread_id}", response_model=AssistantThreadResponse)

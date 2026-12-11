@@ -2,6 +2,8 @@ from collections.abc import AsyncIterator
 
 import httpx
 
+from fast_api.utils.sse import iter_sse_events
+
 
 class OrchestraError(Exception):
     """Оркестратор ответил ошибкой или до него не достучаться."""
@@ -30,7 +32,7 @@ class OrchestraClient:
             "X-User-Id": user_id,
         }
 
-    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[bytes]:
+    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[dict[str, object]]:
         if not self.configured:
             raise OrchestraError(503, "оркестратор не настроен")
         try:
@@ -38,13 +40,13 @@ class OrchestraClient:
                 "POST",
                 f"{self._base_url}/v1/turns",
                 json={"thread_id": thread_id, "text": text},
-                headers=self._headers(user_id),
+                headers={**self._headers(user_id), "Accept": "text/event-stream"},
             ) as response:
                 if response.status_code >= 400:
                     body = (await response.aread()).decode("utf-8", errors="replace")
                     raise OrchestraError(response.status_code, _detail(body))
-                async for chunk in response.aiter_bytes():
-                    yield chunk
+                async for event in iter_sse_events(response.aiter_bytes()):
+                    yield event
         except httpx.HTTPError as exc:
             raise OrchestraError(503, "оркестратор недоступен") from exc
 
