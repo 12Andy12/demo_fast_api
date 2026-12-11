@@ -50,6 +50,19 @@ class OrchestraClient:
         except httpx.HTTPError as exc:
             raise OrchestraError(503, "оркестратор недоступен") from exc
 
+    async def cancel_turn(self, user_id: str, turn_id: str) -> None:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.post(
+                f"{self._base_url}/v1/turns/{turn_id}/cancel",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+
     async def get_thread(self, user_id: str, thread_id: str) -> dict[str, object]:
         if not self.configured:
             raise OrchestraError(503, "оркестратор не настроен")

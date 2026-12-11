@@ -22,6 +22,7 @@ class FakeOrchestra:
         self.fail = fail
         self.fail_after = fail_after
         self.turns: list[tuple[str, str | None, str]] = []
+        self.cancelled: list[tuple[str, str]] = []
         self.uploads: list[tuple[str, str, bytes]] = []
         self.deleted: list[tuple[str, str]] = []
         self.downloads: list[tuple[str, str]] = []
@@ -36,6 +37,11 @@ class FakeOrchestra:
             yield event
         if self.fail is not None and self.fail_after == len(self.events):
             raise self.fail
+
+    async def cancel_turn(self, user_id: str, turn_id: str) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.cancelled.append((user_id, turn_id))
 
     async def upload_document(self, user_id: str, filename: str, content: bytes, content_type: str) -> dict[str, object]:
         self.uploads.append((user_id, filename, content))
@@ -115,6 +121,56 @@ def test_turn_streams_multiple_events(client: TestClient) -> None:
     assert 'data: {"text": "привет"}' in response.text
     assert "event: done" in response.text
     assert 'data: {"thread_id": "thread-1"}' in response.text
+
+
+def test_turn_proxies_status_and_turn_id(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    app.state.orchestra = FakeOrchestra(
+        events=[
+            {"event": "status", "status": "running", "turn_id": "turn-1"},
+            {"event": "delta", "text": "привет"},
+            {"event": "status", "status": "done"},
+            {"event": "done", "thread_id": "thread-1"},
+        ]
+    )
+
+    response = client.post(
+        "/api/v1/assistant/turns",
+        json={"text": "hi"},
+        headers=auth_headers(user),
+    )
+
+    assert response.status_code == 200
+    assert "event: status" in response.text
+    assert '"status": "running"' in response.text
+    assert '"turn_id": "turn-1"' in response.text
+    assert '"status": "done"' in response.text
+
+
+def test_cancel_requires_a_session(client: TestClient) -> None:
+    response = client.post("/api/v1/assistant/turns/turn-1/cancel")
+    assert response.status_code == 401
+
+
+def test_cancel_is_proxied(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    fake = FakeOrchestra()
+    app.state.orchestra = fake
+
+    response = client.post("/api/v1/assistant/turns/turn-1/cancel", headers=auth_headers(user))
+
+    assert response.status_code == 204
+    assert fake.cancelled == [(str(user.id), "turn-1")]
+
+
+def test_cancel_missing_turn_is_404(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    app.state.orchestra = FakeOrchestra(fail=OrchestraError(404, "ход не найден"))
+
+    response = client.post("/api/v1/assistant/turns/missing/cancel", headers=auth_headers(user))
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "ход не найден"
 
 
 def test_mid_stream_orchestra_error_becomes_sse_error(client: TestClient) -> None:

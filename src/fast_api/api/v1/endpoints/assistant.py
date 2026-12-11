@@ -50,6 +50,17 @@ async def turn(body: AssistantTurnRequest, user: CurrentUser, orchestra: Current
     return StreamingResponse(frames(), media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
+@router.post("/turns/{turn_id}/cancel", status_code=204)
+async def cancel_turn(turn_id: str, user: CurrentUser, orchestra: CurrentOrchestra) -> Response:
+    if orchestra is None:
+        raise HTTPException(status_code=503, detail="оркестратор не настроен")
+    try:
+        await orchestra.cancel_turn(str(user.id), turn_id)
+    except OrchestraError as exc:
+        raise HTTPException(status_code=upstream_status(exc), detail=exc.detail) from exc
+    return Response(status_code=204)
+
+
 @router.get("/threads/{thread_id}", response_model=AssistantThreadResponse)
 async def thread(thread_id: str, user: CurrentUser, orchestra: CurrentOrchestra) -> AssistantThreadResponse:
     if orchestra is None:
