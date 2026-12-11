@@ -32,14 +32,40 @@ class OrchestraClient:
             "X-User-Id": user_id,
         }
 
-    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[dict[str, object]]:
+    async def list_models(self, user_id: str) -> dict[str, object]:
         if not self.configured:
             raise OrchestraError(503, "оркестратор не настроен")
+        try:
+            response = await self._http.get(
+                f"{self._base_url}/v1/models",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError as exc:
+            raise OrchestraError(503, "оркестратор недоступен") from exc
+        if response.status_code >= 400:
+            raise OrchestraError(response.status_code, _detail(response.text))
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise OrchestraError(502, "оркестратор вернул не объект")
+        return payload
+
+    async def iter_turn(
+        self,
+        user_id: str,
+        thread_id: str | None,
+        text: str,
+        model: str | None = None,
+    ) -> AsyncIterator[dict[str, object]]:
+        if not self.configured:
+            raise OrchestraError(503, "оркестратор не настроен")
+        body: dict[str, object] = {"thread_id": thread_id, "text": text}
+        if model:
+            body["model"] = model
         try:
             async with self._http.stream(
                 "POST",
                 f"{self._base_url}/v1/turns",
-                json={"thread_id": thread_id, "text": text},
+                json=body,
                 headers={**self._headers(user_id), "Accept": "text/event-stream"},
             ) as response:
                 if response.status_code >= 400:

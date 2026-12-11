@@ -9,6 +9,7 @@ from fast_api.clients.orchestra import OrchestraError
 from fast_api.schemas.assistant import (
     AssistantDocumentListResponse,
     AssistantDocumentResponse,
+    AssistantModelListResponse,
     AssistantThreadResponse,
     AssistantTurnRequest,
 )
@@ -29,7 +30,7 @@ async def turn(body: AssistantTurnRequest, user: CurrentUser, orchestra: Current
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="пустое сообщение")
-    stream = orchestra.iter_turn(str(user.id), body.thread_id, text)
+    stream = orchestra.iter_turn(str(user.id), body.thread_id, text, body.model)
     try:
         # Попытка получить первый чанк/событие (проверка соединения)
         first = await anext(stream)
@@ -48,6 +49,17 @@ async def turn(body: AssistantTurnRequest, user: CurrentUser, orchestra: Current
             yield format_sse({"event": "error", "detail": exc.detail})
 
     return StreamingResponse(frames(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+@router.get("/models", response_model=AssistantModelListResponse)
+async def models(user: CurrentUser, orchestra: CurrentOrchestra) -> AssistantModelListResponse:
+    if orchestra is None:
+        raise HTTPException(status_code=503, detail="оркестратор не настроен")
+    try:
+        payload = await orchestra.list_models(str(user.id))
+    except OrchestraError as exc:
+        raise HTTPException(status_code=upstream_status(exc), detail=exc.detail) from exc
+    return AssistantModelListResponse.model_validate(payload)
 
 
 @router.post("/turns/{turn_id}/cancel", status_code=204)

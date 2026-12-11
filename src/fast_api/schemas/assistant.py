@@ -11,6 +11,17 @@ AssistantTurnStatus = Literal["running", "done", "error", "cancelled"]
 class AssistantTurnRequest(BaseModel):
     thread_id: str | None = None
     text: str = Field(min_length=1, max_length=8000)
+    model: str | None = Field(default=None, max_length=128)
+
+
+class AssistantModel(BaseModel):
+    id: str
+    label: str
+
+
+class AssistantModelListResponse(BaseModel):
+    default: str
+    models: list[AssistantModel]
 
 
 class AssistantDeltaEvent(BaseModel):

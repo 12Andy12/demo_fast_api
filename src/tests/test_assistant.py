@@ -21,14 +21,35 @@ class FakeOrchestra:
         self.events = events if events is not None else [{"event": "delta", "text": "hi"}]
         self.fail = fail
         self.fail_after = fail_after
-        self.turns: list[tuple[str, str | None, str]] = []
+        self.turns: list[tuple[str, str | None, str, str | None]] = []
+        self.model_list: dict[str, object] = {
+            "default": "qwen",
+            "models": [
+                {"id": "qwen", "label": "Qwen"},
+                {"id": "openai/gpt-5-mini", "label": "ChatGPT"},
+                {"id": "deepseek/deepseek-v4.1-flash", "label": "DeepSeek"},
+                {"id": "google/gemini-4-hydrogen", "label": "Gemini"},
+            ],
+        }
         self.cancelled: list[tuple[str, str]] = []
         self.uploads: list[tuple[str, str, bytes]] = []
         self.deleted: list[tuple[str, str]] = []
         self.downloads: list[tuple[str, str]] = []
 
-    async def iter_turn(self, user_id: str, thread_id: str | None, text: str) -> AsyncIterator[dict[str, object]]:
-        self.turns.append((user_id, thread_id, text))
+    async def list_models(self, user_id: str) -> dict[str, object]:
+        del user_id
+        if self.fail is not None:
+            raise self.fail
+        return self.model_list
+
+    async def iter_turn(
+        self,
+        user_id: str,
+        thread_id: str | None,
+        text: str,
+        model: str | None = None,
+    ) -> AsyncIterator[dict[str, object]]:
+        self.turns.append((user_id, thread_id, text, model))
         if self.fail is not None and self.fail_after is None:
             raise self.fail
         for index, event in enumerate(self.events):
@@ -98,7 +119,46 @@ def test_turn_streams_the_orchestra_body(client: TestClient) -> None:
     assert response.headers["cache-control"] == "no-cache"
     assert response.headers["x-accel-buffering"] == "no"
     assert "event: delta" in response.text
-    assert fake.turns == [(str(user.id), None, "привет")]
+    assert fake.turns == [(str(user.id), None, "привет", None)]
+
+
+def test_turn_forwards_the_selected_model(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    fake = FakeOrchestra()
+    app.state.orchestra = fake
+
+    response = client.post(
+        "/api/v1/assistant/turns",
+        json={"text": "привет", "model": "openai/gpt-5-mini"},
+        headers=auth_headers(user),
+    )
+
+    assert response.status_code == 200
+    assert fake.turns == [(str(user.id), None, "привет", "openai/gpt-5-mini")]
+
+
+def test_models_are_proxied(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    app.state.orchestra = FakeOrchestra()
+
+    response = client.get("/api/v1/assistant/models", headers=auth_headers(user))
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "default": "qwen",
+        "models": [
+            {"id": "qwen", "label": "Qwen"},
+            {"id": "openai/gpt-5-mini", "label": "ChatGPT"},
+            {"id": "deepseek/deepseek-v4.1-flash", "label": "DeepSeek"},
+            {"id": "google/gemini-4-hydrogen", "label": "Gemini"},
+        ],
+    }
+
+
+def test_models_are_unavailable_without_orchestra(client: TestClient) -> None:
+    user = make_user(client, "alice")
+    response = client.get("/api/v1/assistant/models", headers=auth_headers(user))
+    assert response.status_code == 503
 
 
 def test_turn_streams_multiple_events(client: TestClient) -> None:
