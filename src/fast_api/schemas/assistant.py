@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 # SSE turn events: API re-frames what orchestra emits.
 # `status` is the turn lifecycle. `running` carries turn_id so the client can cancel.
-AssistantTurnEventName = Literal["delta", "citation", "tool", "done", "error", "status"]
+AssistantTurnEventName = Literal["delta", "citation", "reasoning", "tool", "done", "error", "status"]
 AssistantTurnStatus = Literal["running", "done", "error", "cancelled"]
 
 
@@ -26,6 +26,11 @@ class AssistantModelListResponse(BaseModel):
 
 class AssistantDeltaEvent(BaseModel):
     event: Literal["delta"] = "delta"
+    text: str
+
+
+class AssistantReasoningEvent(BaseModel):
+    event: Literal["reasoning"] = "reasoning"
     text: str
 
 
